@@ -4,12 +4,15 @@
 //! MCP `2026-07-28` stateless-revision wire requirements.
 
 use passmcp_sdk::{
-    client::McpClient,
-    http::{HttpRequest, HttpServerHandler, HEADER_METHOD, HEADER_PROTOCOL_VERSION},
+    client::{McpClient, Transport},
+    http::{
+        HttpRequest, HttpResponse, HttpServerHandler, HttpTransport, HEADER_METHOD, HEADER_NAME,
+        HEADER_PROTOCOL_VERSION,
+    },
     server::McpServer,
     types::{
         CacheHints, Resource, ResourceContents, SdkError, Tool, CACHE_SCOPE_PUBLIC,
-        CODE_INVALID_PARAMS, META_SERVER_INFO,
+        CODE_HEADER_MISMATCH, CODE_INVALID_PARAMS, META_SERVER_INFO,
     },
 };
 use serde_json::{json, Value};
@@ -159,4 +162,45 @@ fn read_and_discover_carry_cache_hints() {
             "{method}: {resp}"
         );
     }
+}
+
+#[test]
+fn http_mcp_name_must_match_the_body() {
+    let srv = server();
+    let mut handler = HttpServerHandler::new(&srv);
+    let mut body = json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                          "params": {"name": "health"}});
+    body["params"]["_meta"] = meta();
+    let cases = [
+        ("other", 400),
+        ("health", 200),
+        ("=?base64?aGVhbHRo?=", 200),
+    ];
+    for (name, status) in cases {
+        let resp = handler.handle(&http_post(&body).with_header(HEADER_NAME, name));
+        assert_eq!(resp.status, status, "Mcp-Name {name}");
+        if status == 400 {
+            let err: Value = serde_json::from_slice(&resp.body).expect("json body");
+            assert_eq!(err["error"]["code"], json!(CODE_HEADER_MISMATCH), "{err}");
+        }
+    }
+}
+
+#[test]
+fn http_client_mirrors_mcp_name() {
+    let mut seen: Vec<Option<String>> = Vec::new();
+    let rt = |req: HttpRequest| -> Result<HttpResponse, SdkError> {
+        seen.push(req.header(HEADER_NAME).map(str::to_string));
+        Err(SdkError::Transport("stop".into()))
+    };
+    let mut tr =
+        HttpTransport::new("http://127.0.0.1/mcp", rt).with_stateless_headers("2026-07-28");
+    for uri in ["mem://doc", "mem://d\u{f6}c"] {
+        let req = json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read",
+                         "params": {"uri": uri}});
+        let _ = tr.send_json(&serde_json::to_vec(&req).expect("encode"));
+    }
+    drop(tr);
+    assert_eq!(seen[0].as_deref(), Some("mem://doc"));
+    assert_eq!(seen[1].as_deref(), Some("=?base64?bWVtOi8vZMO2Yw==?="));
 }

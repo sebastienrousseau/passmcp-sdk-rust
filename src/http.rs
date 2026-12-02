@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::client::Transport;
+use crate::mcp_name;
 use crate::oauth::BearerChallenge;
 use crate::server::{encode_error, McpServer, RpcRequest};
 use crate::types::{
@@ -21,6 +22,8 @@ use crate::types::{
 pub const HEADER_PROTOCOL_VERSION: &str = "MCP-Protocol-Version";
 /// MCP Streamable HTTP mirrored RPC method header (`2026-07-28`).
 pub const HEADER_METHOD: &str = "MCP-Method";
+/// MCP Streamable HTTP mirrored tool/prompt name or resource URI header (`2026-07-28`).
+pub const HEADER_NAME: &str = "Mcp-Name";
 /// MCP Streamable HTTP session identifier header (`2025-06-18` / `2025-11-25`).
 pub const HEADER_SESSION_ID: &str = "Mcp-Session-Id";
 
@@ -289,18 +292,17 @@ fn validate_mirrored_headers(req: &HttpRequest, parsed: &RpcRequest) -> Option<H
             ));
         }
     }
-    if let Some(hdr_method) = req.header(HEADER_METHOD).map(str::trim) {
-        if !hdr_method.is_empty() && hdr_method != parsed.method {
-            return Some(HttpResponse::json(
-                400,
-                encode_error(
-                    id,
-                    CODE_HEADER_MISMATCH,
-                    "HeaderMismatch: MCP-Method disagrees with JSON-RPC method",
-                    None,
-                ),
-            ));
-        }
+    let (method, name) = (req.header(HEADER_METHOD), req.header(HEADER_NAME));
+    if mcp_name::headers_disagree(method, name, &parsed.method, &parsed.params) {
+        return Some(HttpResponse::json(
+            400,
+            encode_error(
+                id,
+                CODE_HEADER_MISMATCH,
+                "HeaderMismatch: MCP-Method or Mcp-Name disagrees with the request body",
+                None,
+            ),
+        ));
     }
     None
 }
@@ -444,6 +446,9 @@ impl<R: HttpRoundTripper> Transport for HttpTransport<R> {
                 .insert(HEADER_PROTOCOL_VERSION.to_string(), rev.clone());
             if let Some(method) = extract_json_method(payload) {
                 req.headers.insert(HEADER_METHOD.to_string(), method);
+            }
+            if let Some(name) = mcp_name::header_for(payload) {
+                req.headers.insert(HEADER_NAME.to_string(), name);
             }
         }
         let resp = self.round_tripper.round_trip(req)?;

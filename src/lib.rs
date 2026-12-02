@@ -34,6 +34,7 @@ pub mod client;
 mod error;
 /// Streamable HTTP server handler, HTTP/1.1 stream adapter, and client transport.
 pub mod http;
+mod mcp_name;
 /// OAuth 2.1 S256 PKCE, `WWW-Authenticate` challenges, and RFC 9728/8414 metadata.
 pub mod oauth;
 mod origin;
