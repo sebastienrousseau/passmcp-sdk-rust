@@ -24,6 +24,15 @@ release stream with its first signed tag.
   the time and process id where `/dev/urandom` is missing. Where no OS
   source is reachable (Windows), `initialize` with sessions on answers
   `500` and `generate_verifier` returns an error instead. Affects 0.0.10.
+- **A `Bearer` prefix split inside a multi-byte character no longer
+  panics**
+  ([GHSA-92qg-93cr-wvhc](https://github.com/sebastienrousseau/passmcp-sdk-rust/security/advisories/GHSA-92qg-93cr-wvhc)).
+  `HttpServerHandler` with bearer auth and `BearerChallenge::parse`
+  sliced the peer's `Authorization` or `WWW-Authenticate` value at byte 7;
+  when that byte fell inside a UTF-8 character the slice panicked, so one
+  unauthenticated request could crash a server (and a server's challenge a
+  client). Such a value is now simply not a Bearer prefix: the server
+  answers `401` and the parser returns an error. Affects 0.0.10.
 
 ## [0.0.10] - 2026-11-13
 

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::client::Transport;
-use crate::oauth::BearerChallenge;
+use crate::oauth::{strip_bearer_scheme, BearerChallenge};
 use crate::server::{encode_error, McpServer, RpcRequest};
 use crate::types::{
     RpcError, SdkError, CODE_HEADER_MISMATCH, CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR,
@@ -255,11 +255,7 @@ impl<'a> HttpServerHandler<'a> {
 }
 
 fn extract_bearer_token(header: Option<&str>) -> Option<&str> {
-    let trimmed = header?.trim();
-    if trimmed.len() <= 7 || !trimmed[..7].eq_ignore_ascii_case("Bearer ") {
-        return None;
-    }
-    let tok = trimmed[7..].trim();
+    let tok = strip_bearer_scheme(header?.trim())?.trim();
     (!tok.is_empty()).then_some(tok)
 }
 

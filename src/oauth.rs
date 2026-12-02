@@ -113,6 +113,18 @@ pub struct BearerChallenge {
     pub error_description: Option<String>,
 }
 
+/// What follows a case-insensitive `"Bearer "` prefix of `value`, or `None`
+/// when there is no such prefix. The value comes from the peer, so its
+/// seventh byte may fall inside a multi-byte character: `str::get` turns
+/// that into `None` where indexing would panic.
+pub(crate) fn strip_bearer_scheme(value: &str) -> Option<&str> {
+    let scheme = value.get(..7)?;
+    scheme
+        .eq_ignore_ascii_case("Bearer ")
+        .then(|| value.get(7..))
+        .flatten()
+}
+
 impl BearerChallenge {
     /// Formats a `WWW-Authenticate` header value.
     pub fn header_value(&self) -> String {
@@ -137,12 +149,12 @@ impl BearerChallenge {
         if trimmed.eq_ignore_ascii_case("Bearer") {
             return Ok(Self::default());
         }
-        if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("Bearer ") {
+        let Some(rest) = strip_bearer_scheme(trimmed) else {
             return Err(SdkError::OAuth(
                 "WWW-Authenticate scheme is not Bearer".to_string(),
             ));
-        }
-        let params = parse_auth_params(trimmed[7..].trim())?;
+        };
+        let params = parse_auth_params(rest.trim())?;
         Ok(Self {
             resource_metadata: params.get("resource_metadata").cloned(),
             scope: params.get("scope").cloned(),
