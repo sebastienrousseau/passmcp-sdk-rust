@@ -14,6 +14,29 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every `2026-07-28` result carries `resultType: "complete"`** and names
+  the server under `_meta["io.modelcontextprotocol/serverInfo"]`.
+  `server/discover` answered `"discover"`, which no revision defines.
+- **Requests missing half their `_meta` are rejected** with `-32602` (HTTP
+  `400`): a request that carries one of
+  `io.modelcontextprotocol/protocolVersion` and
+  `io.modelcontextprotocol/clientCapabilities` without the other, or, over
+  HTTP with `MCP-Protocol-Version: 2026-07-28`, neither. A request with no
+  `_meta` is still served as an older revision's request. `McpClient` now
+  sends both keys on every request at `2026-07-28`.
+- **SEP-2549 cache hints on `resources/read` and `server/discover`**:
+  `ttlMs` and `cacheScope` now appear on both, as on the list results.
+- **`Mcp-Name` is mirrored and validated** on Streamable HTTP:
+  `HttpTransport` sends it for `tools/call`, `prompts/get` and
+  `resources/read` (Base64 sentinel form for non-plain values), and
+  `HttpServerHandler` answers `-32020` with HTTP `400` when it disagrees
+  with the body. `HEADER_NAME` is exported.
+- **`AuthorizationServerMetadata::validate_oauth21` compares the issuer by
+  exact string** (RFC 8414 §3.3): an issuer differing only in host case or
+  a trailing slash is no longer accepted.
+
 ## [0.0.10] - 2026-11-13
 
 ### Added
