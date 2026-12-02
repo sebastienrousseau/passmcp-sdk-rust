@@ -43,7 +43,7 @@ fn www_authenticate_inputs_round_trip() {
         };
         if let Ok(challenge) = BearerChallenge::parse(header) {
             let again = BearerChallenge::parse(&challenge.header_value())
-                .unwrap_or_else(|e| panic!("{name}: formatted challenge fails to parse: {e}"));
+                .unwrap_or_else(|_| panic!("{name}: formatted challenge fails to parse"));
             assert_eq!(again, challenge, "{name}");
         }
     }
