@@ -5,10 +5,11 @@
 
 use passmcp_sdk::{
     client::McpClient,
+    http::{HttpRequest, HttpServerHandler, HEADER_METHOD, HEADER_PROTOCOL_VERSION},
     server::McpServer,
     types::{
         CacheHints, Resource, ResourceContents, SdkError, Tool, CACHE_SCOPE_PUBLIC,
-        META_SERVER_INFO,
+        CODE_INVALID_PARAMS, META_SERVER_INFO,
     },
 };
 use serde_json::{json, Value};
@@ -96,4 +97,49 @@ fn client_requests_carry_protocol_version_and_capabilities() {
         meta["io.modelcontextprotocol/clientCapabilities"].is_object(),
         "{meta}"
     );
+}
+
+fn raw(srv: &McpServer, req: &Value) -> Value {
+    let out = srv
+        .handle_json(&serde_json::to_vec(req).expect("encode"))
+        .expect("response");
+    serde_json::from_slice(&out).expect("decode")
+}
+
+#[test]
+fn request_with_half_its_meta_is_invalid_params() {
+    let srv = server();
+    let halves = [
+        json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28"}),
+        json!({"io.modelcontextprotocol/clientCapabilities": {}}),
+    ];
+    for half in halves {
+        let req = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list",
+                         "params": {"_meta": half}});
+        let resp = raw(&srv, &req);
+        assert_eq!(resp["error"]["code"], json!(CODE_INVALID_PARAMS), "{resp}");
+    }
+    let legacy = json!({"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {}});
+    assert!(raw(&srv, &legacy)["result"].is_object());
+}
+
+fn http_post(body: &Value) -> HttpRequest {
+    HttpRequest::post("/mcp", serde_json::to_vec(body).expect("encode"))
+        .with_header(HEADER_PROTOCOL_VERSION, "2026-07-28")
+        .with_header(HEADER_METHOD, body["method"].as_str().unwrap_or_default())
+}
+
+#[test]
+fn http_request_without_meta_is_400_invalid_params() {
+    let srv = server();
+    let mut handler = HttpServerHandler::new(&srv);
+    let bare = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {}});
+    let resp = handler.handle(&http_post(&bare));
+    assert_eq!(resp.status, 400);
+    let body: Value = serde_json::from_slice(&resp.body).expect("json body");
+    assert_eq!(body["error"]["code"], json!(CODE_INVALID_PARAMS), "{body}");
+
+    let mut good = bare.clone();
+    good["params"]["_meta"] = meta();
+    assert_eq!(handler.handle(&http_post(&good)).status, 200);
 }

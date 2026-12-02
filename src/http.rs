@@ -198,6 +198,14 @@ impl<'a> HttpServerHandler<'a> {
         if let Some(err_resp) = validate_mirrored_headers(req, &parsed) {
             return err_resp;
         }
+        let stateless =
+            req.header(HEADER_PROTOCOL_VERSION).map(str::trim) == Some(REVISION_2026_07_28);
+        if let (Some(id), Err(err)) = (&parsed.id, self.server.check_meta(&parsed, stateless)) {
+            return HttpResponse::json(
+                400,
+                encode_error(id.clone(), err.code, &err.message, err.data),
+            );
+        }
         let issued_sid = match self.enforce_session(req, &parsed) {
             Ok(sid) => sid,
             Err(not_found) => return not_found,

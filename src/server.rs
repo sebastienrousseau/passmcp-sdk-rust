@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 pub use crate::origin::OriginGuard;
 use crate::schema::{validate_prompt_args, validate_tool_args};
-use crate::stateless::{stamp_result, RESULT_COMPLETE};
+use crate::stateless::{check_request_meta, stamp_result, RESULT_COMPLETE};
 use crate::types::{
     CacheHints, CallToolResult, Capabilities, Capability, DiscoverMeta, DiscoverResult,
     GetPromptResult, InitializeResult, JsonObject, Prompt, PromptArgs, ReadResourceResult,
@@ -214,7 +214,10 @@ impl McpServer {
                 None,
             ));
         }
-        let id = req.id?;
+        let id = req.id.clone()?;
+        if let Err(err) = self.check_meta(&req, false) {
+            return Some(encode_error(id, err.code, &err.message, err.data));
+        }
         match self.dispatch(&req.method, &req.params) {
             Ok(mut res) => {
                 if self.revision == REVISION_2026_07_28 {
@@ -224,6 +227,15 @@ impl McpServer {
             }
             Err(err) => Some(encode_error(id, err.code, &err.message, err.data)),
         }
+    }
+
+    /// Applies the `2026-07-28` request `_meta` rule on a server at that
+    /// revision; `stateless` marks a request known to be on that revision.
+    pub(crate) fn check_meta(&self, req: &RpcRequest, stateless: bool) -> Result<(), RpcError> {
+        if self.revision != REVISION_2026_07_28 {
+            return Ok(());
+        }
+        check_request_meta(&req.method, &req.params, stateless)
     }
 
     fn dispatch(&self, method: &str, params: &Value) -> Result<Value, RpcError> {

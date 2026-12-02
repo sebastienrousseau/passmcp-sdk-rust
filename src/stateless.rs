@@ -5,7 +5,10 @@
 
 use serde_json::{json, Value};
 
-use crate::types::{ServerInfo, META_CLIENT_CAPABILITIES, META_PROTOCOL_VERSION, META_SERVER_INFO};
+use crate::types::{
+    RpcError, ServerInfo, CODE_INVALID_PARAMS, META_CLIENT_CAPABILITIES, META_PROTOCOL_VERSION,
+    META_SERVER_INFO,
+};
 
 /// `resultType` of a result that needs nothing more from the client.
 pub(crate) const RESULT_COMPLETE: &str = "complete";
@@ -36,4 +39,42 @@ pub(crate) fn add_request_meta(params: &mut Value, revision: &str) {
         meta.entry(META_CLIENT_CAPABILITIES)
             .or_insert_with(|| json!({}));
     }
+}
+
+/// Methods the handshake revisions define that a `2026-07-28` server still
+/// answers for the older revisions it lists in `supportedVersions`. Their
+/// requests carry no `_meta`.
+fn is_handshake_method(method: &str) -> bool {
+    matches!(method, "initialize" | "ping") || method.starts_with("notifications/")
+}
+
+/// Checks the request `_meta` the `2026-07-28` revision requires: the protocol
+/// version and the client capabilities, together. A request with neither key
+/// is an older revision's request after `initialize`, and is accepted unless
+/// `stateless` is set (the HTTP `MCP-Protocol-Version` header named
+/// `2026-07-28`). Anything else is `-32602`.
+pub(crate) fn check_request_meta(
+    method: &str,
+    params: &Value,
+    stateless: bool,
+) -> Result<(), RpcError> {
+    if is_handshake_method(method) {
+        return Ok(());
+    }
+    let meta = params.get("_meta").and_then(Value::as_object);
+    let field = |key: &str| meta.and_then(|m| m.get(key));
+    let version = field(META_PROTOCOL_VERSION);
+    let caps = field(META_CLIENT_CAPABILITIES);
+    let complete = version.is_some_and(Value::is_string) && caps.is_some_and(Value::is_object);
+    let legacy = !stateless && version.is_none() && caps.is_none();
+    if complete || legacy {
+        return Ok(());
+    }
+    Err(RpcError {
+        code: CODE_INVALID_PARAMS,
+        message: format!(
+            "request _meta must carry {META_PROTOCOL_VERSION} and {META_CLIENT_CAPABILITIES}"
+        ),
+        data: None,
+    })
 }
