@@ -39,7 +39,7 @@
 ## Install
 
 ```sh
-cargo add passmcp-sdk@0.0.10
+cargo add passmcp-sdk@0.0.11
 ```
 
 ---
@@ -60,7 +60,7 @@ cargo add passmcp-sdk@0.0.10
 use passmcp_sdk::{attestation::Statement, server::McpServer, types::Tool};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut srv = McpServer::new("billing", "0.0.10");
+    let mut srv = McpServer::new("billing", "0.0.11");
     srv.register_tool(Tool::read_only("health", "Read-only health probe"), |_args| {
         Ok("ok".to_string())
     });
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## The passmcp-sdk-rust ecosystem
 
-Every component is released at **0.0.10** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
+Every component is released at **0.0.11** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
 
 | Component | Purpose | Use case |
 | :--- | :--- | :--- |

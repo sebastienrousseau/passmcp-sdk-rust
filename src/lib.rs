@@ -12,7 +12,7 @@
 //! use passmcp_sdk::{attestation::Statement, server::McpServer, types::Tool};
 //!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let mut srv = McpServer::new("billing", "0.0.10");
+//!     let mut srv = McpServer::new("billing", "0.0.11");
 //!     srv.register_tool(Tool::read_only("health", "Read-only health probe"), |_args| {
 //!         Ok("ok".to_string())
 //!     });
