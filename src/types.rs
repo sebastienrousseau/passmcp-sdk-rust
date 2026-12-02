@@ -439,7 +439,7 @@ pub struct DiscoverMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoverResult {
-    /// Stateless result discriminator (`"discover"`).
+    /// Stateless result discriminator (`"complete"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_type: Option<String>,
     /// Server protocol revision.

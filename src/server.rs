@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 pub use crate::origin::OriginGuard;
 use crate::schema::{validate_prompt_args, validate_tool_args};
+use crate::stateless::{stamp_result, RESULT_COMPLETE};
 use crate::types::{
     CacheHints, CallToolResult, Capabilities, Capability, DiscoverMeta, DiscoverResult,
     GetPromptResult, InitializeResult, JsonObject, Prompt, PromptArgs, ReadResourceResult,
@@ -215,7 +216,12 @@ impl McpServer {
         }
         let id = req.id?;
         match self.dispatch(&req.method, &req.params) {
-            Ok(res) => serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": res})).ok(),
+            Ok(mut res) => {
+                if self.revision == REVISION_2026_07_28 {
+                    stamp_result(&mut res, &self.info);
+                }
+                serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": res})).ok()
+            }
             Err(err) => Some(encode_error(id, err.code, &err.message, err.data)),
         }
     }
@@ -303,7 +309,7 @@ impl McpServer {
             cache_scope: hints.cache_scope,
         });
         to_json_value(DiscoverResult {
-            result_type: Some("discover".to_string()),
+            result_type: Some(RESULT_COMPLETE.to_string()),
             protocol_version: self.revision.clone(),
             supported_versions: vec![
                 REVISION_2026_07_28.to_string(),

@@ -101,7 +101,7 @@ fn discover_metadata_and_negative_schema_validation() {
     let mut cli = McpClient::new(&srv);
 
     let disc = cli.discover().expect("discover");
-    assert_eq!(disc.result_type.as_deref(), Some("discover"));
+    assert_eq!(disc.result_type.as_deref(), Some("complete"));
     assert_eq!(disc.supported_versions.len(), 3);
     let meta = disc.meta.expect("meta");
     assert_eq!(meta.ttl_ms, 300_000);

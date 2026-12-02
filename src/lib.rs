@@ -40,6 +40,7 @@ mod origin;
 mod schema;
 /// Capability-derived MCP JSON-RPC 2.0 server and HTTP `Origin` allowlist guard.
 pub mod server;
+mod stateless;
 /// Newline-delimited UTF-8 `stdio` server loop and client stream/process transport.
 pub mod stdio;
 /// Shared MCP protocol revisions, wire payloads, cache metadata, and error types.
