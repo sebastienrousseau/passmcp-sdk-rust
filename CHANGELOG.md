@@ -14,6 +14,36 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Fuzzing**: cargo-fuzz targets in `fuzz/` for the JSON-RPC dispatcher,
+  HTTP/1.1 request handling, `WWW-Authenticate` parsing and attestation
+  statements, run by `make fuzz` and by ClusterFuzzLite on every pull
+  request (AddressSanitizer). `fuzz/` is its own workspace, so
+  `libfuzzer-sys` never reaches users; the dependencies are recorded in
+  ADR 0002.
+
+### Security
+
+- **Session IDs and PKCE verifiers come only from the OS random source**
+  ([GHSA-r3px-6r5h-x9m9](https://github.com/sebastienrousseau/passmcp-sdk-rust/security/advisories/GHSA-r3px-6r5h-x9m9)).
+  With sessions on, `Mcp-Session-Id` values were a process-wide counter,
+  so one ID revealed the others; they now carry 128 bits from the OS
+  random source on every platform, through `getrandom` (default features
+  off). `generate_verifier` no longer falls back to a hash of the time and
+  process id where `/dev/urandom` is missing. If the OS source fails,
+  `initialize` with sessions on answers `500` and `generate_verifier`
+  returns an error instead. Affects 0.0.10.
+- **A `Bearer` prefix split inside a multi-byte character no longer
+  panics**
+  ([GHSA-92qg-93cr-wvhc](https://github.com/sebastienrousseau/passmcp-sdk-rust/security/advisories/GHSA-92qg-93cr-wvhc)).
+  `HttpServerHandler` with bearer auth and `BearerChallenge::parse`
+  sliced the peer's `Authorization` or `WWW-Authenticate` value at byte 7;
+  when that byte fell inside a UTF-8 character the slice panicked, so one
+  unauthenticated request could crash a server (and a server's challenge a
+  client). Such a value is now simply not a Bearer prefix: the server
+  answers `401` and the parser returns an error. Affects 0.0.10.
+
 ## [0.0.10] - 2026-11-13
 
 ### Added

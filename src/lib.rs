@@ -37,6 +37,7 @@ pub mod http;
 /// OAuth 2.1 S256 PKCE, `WWW-Authenticate` challenges, and RFC 9728/8414 metadata.
 pub mod oauth;
 mod origin;
+mod osrand;
 mod schema;
 /// Capability-derived MCP JSON-RPC 2.0 server and HTTP `Origin` allowlist guard.
 pub mod server;
