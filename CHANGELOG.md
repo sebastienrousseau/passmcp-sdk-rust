@@ -20,6 +20,13 @@ release stream with its first signed tag.
   provenance** (`checksums.txt.intoto.jsonl`); verify with
   `gh attestation verify <file> --owner sebastienrousseau`. The notes'
   Checksums section now lists every attached asset.
+- **Releases publish `passmcp-sdk` to crates.io.** A pushed `v*` tag runs
+  `cargo publish --locked` after the GitHub release, from the `crates-io`
+  environment, authenticated by crates.io trusted publishing (or a
+  `CARGO_REGISTRY_TOKEN` secret, which the crate's first publish needs).
+  Pull requests and manual dry runs never publish. The package now carries
+  only the sources, tests, examples, test data, README, CHANGELOG and
+  licences (30 files).
 - **OpenSSF Scorecard, CodeQL (Rust and Actions), DCO and PR-base
   workflows, Dependabot (Cargo and Actions) and `CODEOWNERS`**, the same
   pinned actions the passmcp family uses.

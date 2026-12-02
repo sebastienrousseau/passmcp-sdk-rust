@@ -13,6 +13,18 @@ homepage = "https://satellion.com/passmcp/"
 readme = "README.md"
 keywords = ["mcp", "attestation", "in-toto", "jsonrpc", "passmcp"]
 categories = ["network-programming", "authentication", "api-bindings"]
+# What the published crate carries: the code, what its tests and examples
+# read, and the licence and documentation. Repository tooling stays out.
+include = [
+    "/src/**",
+    "/tests/**",
+    "/examples/**",
+    "/testdata/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/LICENSES/**",
+]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
