@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Session identifiers must not be guessable from one another.
-//! Unix only: elsewhere sessions fail closed (see transports_oauth).
-#![cfg(unix)]
 
 use passmcp_sdk::{
     client::McpClient,

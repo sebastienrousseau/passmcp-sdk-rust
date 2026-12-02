@@ -11,9 +11,8 @@ use crate::types::SdkError;
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// Generates a 43-character URL-safe base64url (no padding) RFC 7636 PKCE
-/// `code_verifier` from 256 bits of operating-system randomness
-/// (`/dev/urandom`). Returns an error where that source is unavailable rather
-/// than fall back to a weaker seed.
+/// `code_verifier` from 256 bits of operating-system randomness. Returns an
+/// error if that source fails rather than fall back to a weaker seed.
 pub fn generate_verifier() -> Result<String, SdkError> {
     let mut seed = [0u8; 32];
     crate::osrand::fill(&mut seed).map_err(|err| SdkError::OAuth(err.to_string()))?;

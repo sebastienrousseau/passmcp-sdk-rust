@@ -28,11 +28,12 @@ release stream with its first signed tag.
 - **Session IDs and PKCE verifiers come only from the OS random source**
   ([GHSA-r3px-6r5h-x9m9](https://github.com/sebastienrousseau/passmcp-sdk-rust/security/advisories/GHSA-r3px-6r5h-x9m9)).
   With sessions on, `Mcp-Session-Id` values were a process-wide counter,
-  so one ID revealed the others; they now carry 128 bits from
-  `/dev/urandom`. `generate_verifier` no longer falls back to a hash of
-  the time and process id where `/dev/urandom` is missing. Where no OS
-  source is reachable (Windows), `initialize` with sessions on answers
-  `500` and `generate_verifier` returns an error instead. Affects 0.0.10.
+  so one ID revealed the others; they now carry 128 bits from the OS
+  random source on every platform, through `getrandom` (default features
+  off). `generate_verifier` no longer falls back to a hash of the time and
+  process id where `/dev/urandom` is missing. If the OS source fails,
+  `initialize` with sessions on answers `500` and `generate_verifier`
+  returns an error instead. Affects 0.0.10.
 - **A `Bearer` prefix split inside a multi-byte character no longer
   panics**
   ([GHSA-92qg-93cr-wvhc](https://github.com/sebastienrousseau/passmcp-sdk-rust/security/advisories/GHSA-92qg-93cr-wvhc)).
