@@ -1,12 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::hash_map::RandomState;
 use std::collections::BTreeMap;
-use std::hash::{BuildHasher, Hasher};
-use std::io::Read;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,19 +9,14 @@ use sha2::{Digest, Sha256};
 use crate::types::SdkError;
 
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-static ENTROPY_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Generates a 43-character URL-safe base64url (no padding) RFC 7636 PKCE
-/// `code_verifier` from 256 bits of OS randomness (`/dev/urandom` on Unix, or
-/// OS-seeded `RandomState` + SHA-256 fallback).
+/// `code_verifier` from 256 bits of operating-system randomness
+/// (`/dev/urandom`). Returns an error where that source is unavailable rather
+/// than fall back to a weaker seed.
 pub fn generate_verifier() -> Result<String, SdkError> {
     let mut seed = [0u8; 32];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-        if file.read_exact(&mut seed).is_ok() {
-            return Ok(generate_verifier_from_seed(&seed));
-        }
-    }
-    seed = fallback_os_seed();
+    crate::osrand::fill(&mut seed).map_err(|err| SdkError::OAuth(err.to_string()))?;
     Ok(generate_verifier_from_seed(&seed))
 }
 
@@ -34,30 +24,6 @@ pub fn generate_verifier() -> Result<String, SdkError> {
 /// base64url-nopad `code_verifier`.
 pub fn generate_verifier_from_seed(seed: &[u8; 32]) -> String {
     base64url_nopad(seed)
-}
-
-fn fallback_os_seed() -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    hasher.update(nanos.to_le_bytes());
-    hasher.update(std::process::id().to_le_bytes());
-    hasher.update(
-        ENTROPY_COUNTER
-            .fetch_add(1, Ordering::Relaxed)
-            .to_le_bytes(),
-    );
-    for i in 0..4u64 {
-        let mut h = RandomState::new().build_hasher();
-        h.write_u64(i);
-        hasher.update(h.finish().to_le_bytes());
-    }
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
 }
 
 /// Validates `verifier` per RFC 7636 §4.1 (`43..=128` unreserved ASCII chars)

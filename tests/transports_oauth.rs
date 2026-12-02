@@ -338,12 +338,20 @@ fn verify_http_sessions_and_stream() {
     ));
 
     let mut good_tr = HttpTransport::new("https://mcp.example.com/mcp", &mut sess_handler);
-    {
-        let mut cli = McpClient::new(&mut good_tr);
-        cli.connect().expect("session initialize");
-        cli.ping().expect("session ping");
+    if cfg!(unix) {
+        {
+            let mut cli = McpClient::new(&mut good_tr);
+            cli.connect().expect("session initialize");
+            cli.ping().expect("session ping");
+        }
+        assert!(good_tr.session_id().is_some());
+    } else {
+        // Sessions need an OS random source; without one, initialize fails closed.
+        assert!(matches!(
+            McpClient::new(&mut good_tr).connect(),
+            Err(SdkError::Http { status: 500, .. })
+        ));
     }
-    assert!(good_tr.session_id().is_some());
 
     struct Duplex {
         read_buf: Cursor<Vec<u8>>,
@@ -394,10 +402,15 @@ fn oauth21_pkce_challenges_and_metadata_discovery() {
     assert!(verify_s256(&vec_verifier, &vec_challenge));
     assert!(!verify_s256(&vec_verifier, "tampered"));
 
-    let v1 = generate_verifier().expect("v1");
-    let v2 = generate_verifier().expect("v2");
-    assert_ne!(v1, v2);
-    assert!((43..=128).contains(&v1.len()));
+    if cfg!(unix) {
+        let v1 = generate_verifier().expect("v1");
+        let v2 = generate_verifier().expect("v2");
+        assert_ne!(v1, v2);
+        assert!((43..=128).contains(&v1.len()));
+    } else {
+        // No OS random source the crate can reach: fail closed, never weaken.
+        assert!(matches!(generate_verifier(), Err(SdkError::OAuth(_))));
+    }
     assert!(compute_s256_challenge("too-short").is_err());
 
     let chal = BearerChallenge {

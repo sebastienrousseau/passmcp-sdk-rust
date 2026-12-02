@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -24,7 +23,6 @@ pub const HEADER_METHOD: &str = "MCP-Method";
 /// MCP Streamable HTTP session identifier header (`2025-06-18` / `2025-11-25`).
 pub const HEADER_SESSION_ID: &str = "Mcp-Session-Id";
 
-static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 type BearerValidator = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Transport-independent HTTP request representation for Streamable HTTP.
@@ -221,7 +219,10 @@ impl<'a> HttpServerHandler<'a> {
             return Ok(None);
         }
         if parsed.method == "initialize" && parsed.id.is_some() {
-            let sid = format!("sess-{:016x}", SESSION_SEQ.fetch_add(1, Ordering::Relaxed));
+            // 128 bits from the OS: a session ID must not be guessable.
+            let sid = crate::osrand::hex(16)
+                .map(|hex| format!("sess-{hex}"))
+                .map_err(|_| HttpResponse::empty(500))?;
             self.sessions.insert(sid.clone());
             return Ok(Some(sid));
         }
