@@ -81,7 +81,7 @@ impl<T: Transport> McpClient<T> {
             transport,
             client_info: ServerInfo {
                 name: "passmcp-sdk".to_string(),
-                version: "0.0.10".to_string(),
+                version: "0.0.11".to_string(),
             },
             revision: REVISION_2026_07_28.to_string(),
             policy: Policy::default(),
