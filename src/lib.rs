@@ -34,6 +34,7 @@ pub mod client;
 mod error;
 /// Streamable HTTP server handler, HTTP/1.1 stream adapter, and client transport.
 pub mod http;
+mod mcp_name;
 /// OAuth 2.1 S256 PKCE, `WWW-Authenticate` challenges, and RFC 9728/8414 metadata.
 pub mod oauth;
 mod origin;
@@ -41,6 +42,7 @@ mod osrand;
 mod schema;
 /// Capability-derived MCP JSON-RPC 2.0 server and HTTP `Origin` allowlist guard.
 pub mod server;
+mod stateless;
 /// Newline-delimited UTF-8 `stdio` server loop and client stream/process transport.
 pub mod stdio;
 /// Shared MCP protocol revisions, wire payloads, cache metadata, and error types.

@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::attestation::{verify_target, AttestationError, Statement};
 use crate::server::McpServer;
+use crate::stateless::add_request_meta;
 use crate::types::{
     CallToolResult, DiscoverResult, GetPromptResult, InitializeResult, Prompt, PromptArgs,
     ReadResourceResult, Resource, ResourceTemplate, RpcError, SdkError, ServerInfo, Tool,
@@ -272,8 +273,15 @@ impl<T: Transport> McpClient<T> {
         Ok(())
     }
 
-    fn call<R: DeserializeOwned>(&mut self, method: &str, params: Value) -> Result<R, SdkError> {
+    fn call<R: DeserializeOwned>(
+        &mut self,
+        method: &str,
+        mut params: Value,
+    ) -> Result<R, SdkError> {
         self.check_gate()?;
+        if self.revision == REVISION_2026_07_28 {
+            add_request_meta(&mut params, &self.revision);
+        }
         self.next_id += 1;
         let payload = serde_json::to_vec(&json!({
             "jsonrpc": "2.0",

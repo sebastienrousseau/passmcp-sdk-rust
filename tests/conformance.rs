@@ -267,7 +267,9 @@ fn sep2549_cache_hints_and_origin_guard() {
     srv.register_tool(Tool::read_only("ping_tool", "ro"), |_| Ok("pong"));
 
     let raw_resp = srv
-        .handle_json(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .handle_json(
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        )
         .expect("response bytes");
     let parsed: Value = serde_json::from_slice(&raw_resp).expect("json");
     assert_eq!(parsed["result"]["_meta"]["ttlMs"], json!(60_000));

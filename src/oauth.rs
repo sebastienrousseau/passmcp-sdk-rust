@@ -154,11 +154,15 @@ impl BearerChallenge {
             ));
         };
         let params = parse_auth_params(rest.trim())?;
+        // RFC 6749 Appendix A (used by RFC 6750 section 3) gives each of
+        // these at least one character, so an empty value carries nothing:
+        // it reads as absent, as `header_value` writes it.
+        let get = |key: &str| params.get(key).filter(|v| !v.is_empty()).cloned();
         Ok(Self {
-            resource_metadata: params.get("resource_metadata").cloned(),
-            scope: params.get("scope").cloned(),
-            error: params.get("error").cloned(),
-            error_description: params.get("error_description").cloned(),
+            resource_metadata: get("resource_metadata"),
+            scope: get("scope"),
+            error: get("error"),
+            error_description: get("error_description"),
         })
     }
 }
@@ -298,14 +302,15 @@ impl AuthorizationServerMetadata {
         ))
     }
 
-    /// Enforces OAuth 2.1 server metadata invariants: HTTPS `issuer`, matching
-    /// `expected_issuer` (when supplied), valid `authorization_endpoint` and
-    /// `token_endpoint`, and `"S256"` in `code_challenge_methods_supported`.
+    /// Enforces OAuth 2.1 server metadata invariants: HTTPS `issuer`,
+    /// identical to `expected_issuer` (when supplied) by exact string
+    /// comparison (RFC 8414 §3.3: no case folding, no trailing-slash
+    /// trimming), valid `authorization_endpoint` and `token_endpoint`, and
+    /// `"S256"` in `code_challenge_methods_supported`.
     pub fn validate_oauth21(&self, expected_issuer: Option<&str>) -> Result<(), SdkError> {
-        let iss = parse_url_parts(&self.issuer, false)?;
+        parse_url_parts(&self.issuer, false)?;
         if let Some(exp) = expected_issuer {
-            let want = parse_url_parts(exp, false)?;
-            if (iss.host, iss.path) != (want.host, want.path) {
+            if self.issuer != exp {
                 return Err(SdkError::OAuth(format!(
                     "issuer {:?} does not match expected {:?}",
                     self.issuer, exp

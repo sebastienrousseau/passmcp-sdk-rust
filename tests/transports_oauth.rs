@@ -101,7 +101,7 @@ fn discover_metadata_and_negative_schema_validation() {
     let mut cli = McpClient::new(&srv);
 
     let disc = cli.discover().expect("discover");
-    assert_eq!(disc.result_type.as_deref(), Some("discover"));
+    assert_eq!(disc.result_type.as_deref(), Some("complete"));
     assert_eq!(disc.supported_versions.len(), 3);
     let meta = disc.meta.expect("meta");
     assert_eq!(meta.ttl_ms, 300_000);
@@ -365,7 +365,7 @@ fn verify_http_sessions_and_stream() {
     }
     let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
     let raw_http = format!(
-        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: {}\r\n\r\n{}",
         body.len(),
         std::str::from_utf8(body).expect("utf8")
     );
@@ -379,6 +379,9 @@ fn verify_http_sessions_and_stream() {
         .expect("serve_http1_stream");
     let resp_str = String::from_utf8(duplex.written).expect("utf8 resp");
     assert!(resp_str.starts_with("HTTP/1.1 200 OK\r\n"));
+    // One request per stream: the close must be announced, or a client
+    // reuses the connection and reads EOF.
+    assert!(resp_str.contains("\r\nConnection: close\r\n"), "{resp_str}");
 }
 
 #[test]
@@ -431,7 +434,10 @@ fn oauth21_pkce_challenges_and_metadata_discovery() {
     assert!(prm
         .validate_resource_binding("https://evil.example.com/mcp")
         .is_err());
+}
 
+#[test]
+fn authorization_server_metadata_issuer_is_exact() {
     let as_url =
         AuthorizationServerMetadata::well_known_url("https://auth.example.com/tenant").expect("as");
     assert_eq!(
@@ -445,8 +451,17 @@ fn oauth21_pkce_challenges_and_metadata_discovery() {
         registration_endpoint: None,
         code_challenge_methods_supported: vec!["S256".into()],
     };
-    asm.validate_oauth21(Some("https://auth.example.com/tenant/"))
+    asm.validate_oauth21(Some("https://auth.example.com/tenant"))
         .expect("oauth21 ok");
+    for near in [
+        "https://auth.example.com/tenant/",
+        "https://AUTH.example.com/tenant",
+    ] {
+        assert!(
+            asm.validate_oauth21(Some(near)).is_err(),
+            "{near} != issuer"
+        );
+    }
     let mut no_pkce = asm.clone();
     no_pkce.code_challenge_methods_supported = vec!["plain".into()];
     assert!(no_pkce.validate_oauth21(None).is_err());

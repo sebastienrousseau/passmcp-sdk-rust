@@ -16,12 +16,72 @@ release stream with its first signed tag.
 
 ### Added
 
+- **Releases carry their source archive, `checksums.txt` and SLSA build
+  provenance** (`checksums.txt.intoto.jsonl`); verify with
+  `gh attestation verify <file> --owner sebastienrousseau`. The notes'
+  Checksums section now lists every attached asset.
+- **Releases publish `passmcp-sdk` to crates.io.** A pushed `v*` tag runs
+  `cargo publish --locked` after the GitHub release, from the `crates-io`
+  environment, authenticated by crates.io trusted publishing (or a
+  `CARGO_REGISTRY_TOKEN` secret, which the crate's first publish needs).
+  Pull requests and manual dry runs never publish. The package now carries
+  only the sources, tests, examples, test data, README, CHANGELOG and
+  licences (30 files).
+- **OpenSSF Scorecard, CodeQL (Rust and Actions), DCO and PR-base
+  workflows, Dependabot (Cargo and Actions) and `CODEOWNERS`**, the same
+  pinned actions the passmcp family uses.
 - **Fuzzing**: cargo-fuzz targets in `fuzz/` for the JSON-RPC dispatcher,
   HTTP/1.1 request handling, `WWW-Authenticate` parsing and attestation
   statements, run by `make fuzz` and by ClusterFuzzLite on every pull
   request (AddressSanitizer). `fuzz/` is its own workspace, so
   `libfuzzer-sys` never reaches users; the dependencies are recorded in
   ADR 0002.
+
+### Fixed
+
+- **An empty `WWW-Authenticate` parameter reads as absent.**
+  `BearerChallenge::parse` kept `error=""` (and an empty `scope`,
+  `error_description` or `resource_metadata`) as `Some("")`, while
+  `header_value` drops empty values, so a parsed challenge did not
+  survive formatting and parsing again. RFC 6749 Appendix A, which RFC
+  6750 §3 uses, gives each value at least one character; the parser now
+  treats an empty one as missing. Found by ClusterFuzzLite; every input a
+  fuzz target has failed on is kept in `testdata/fuzz/` and replayed by
+  `cargo test`.
+- **Every `2026-07-28` result carries `resultType: "complete"`** and names
+  the server under `_meta["io.modelcontextprotocol/serverInfo"]`.
+  `server/discover` answered `"discover"`, which no revision defines.
+- **Requests missing half their `_meta` are rejected** with `-32602` (HTTP
+  `400`): a request that carries one of
+  `io.modelcontextprotocol/protocolVersion` and
+  `io.modelcontextprotocol/clientCapabilities` without the other, or, over
+  HTTP with `MCP-Protocol-Version: 2026-07-28`, neither. `McpClient` now
+  sends both keys on every request at `2026-07-28`.
+- **Older revisions are served only once the client opens with
+  `initialize`**, as the `2026-07-28` versioning page's backward
+  compatibility section requires of a dual-era server. Over stdio, a
+  request with no `_meta` before `initialize` is now `-32602` instead of
+  being served as an older revision's request. Over Streamable HTTP the
+  `MCP-Protocol-Version` header decides: a POST without it is `400` with
+  `-32020` unless it is the opening `initialize`, and a header that
+  disagrees with the body's `_meta` version is `-32020` too. `initialize`
+  answers with the client's handshake revision when supported, otherwise
+  `2025-11-25`, rather than `2026-07-28`. `HttpTransport` now sends
+  `MCP-Protocol-Version` on every request: the `_meta` version, or the
+  revision `initialize` negotiated.
+- **SEP-2549 cache hints on `resources/read` and `server/discover`**:
+  `ttlMs` and `cacheScope` now appear on both, as on the list results.
+- **`Mcp-Name` is mirrored and validated** on Streamable HTTP:
+  `HttpTransport` sends it for `tools/call`, `prompts/get` and
+  `resources/read` (Base64 sentinel form for non-plain values), and
+  `HttpServerHandler` answers `-32020` with HTTP `400` when it disagrees
+  with the body. `HEADER_NAME` is exported.
+- **`AuthorizationServerMetadata::validate_oauth21` compares the issuer by
+  exact string** (RFC 8414 §3.3): an issuer differing only in host case or
+  a trailing slash is no longer accepted.
+- **`serve_http1_stream` sends `Connection: close`**: it serves one request
+  per stream, and without the header an HTTP/1.1 client reused the closed
+  connection and read EOF (passmcp `performance.concurrency` failed).
 
 ### Security
 

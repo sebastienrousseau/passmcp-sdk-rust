@@ -7,19 +7,26 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::client::Transport;
+use crate::mcp_name;
 use crate::oauth::{strip_bearer_scheme, BearerChallenge};
 use crate::server::{encode_error, McpServer, RpcRequest};
+use crate::stateless::{meta_version, Era};
 use crate::types::{
-    RpcError, SdkError, CODE_HEADER_MISMATCH, CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR,
+    RpcError, CODE_HEADER_MISMATCH, CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR,
     CODE_UNSUPPORTED_PROTOCOL_VERSION, REVISION_2025_06_18, REVISION_2025_11_25,
     REVISION_2026_07_28,
 };
+
+mod client;
+
+pub use client::{HttpRoundTripper, HttpTransport};
 
 /// MCP Streamable HTTP protocol version header (`2026-07-28` mirrored header).
 pub const HEADER_PROTOCOL_VERSION: &str = "MCP-Protocol-Version";
 /// MCP Streamable HTTP mirrored RPC method header (`2026-07-28`).
 pub const HEADER_METHOD: &str = "MCP-Method";
+/// MCP Streamable HTTP mirrored tool/prompt name or resource URI header (`2026-07-28`).
+pub const HEADER_NAME: &str = "Mcp-Name";
 /// MCP Streamable HTTP session identifier header (`2025-06-18` / `2025-11-25`).
 pub const HEADER_SESSION_ID: &str = "Mcp-Session-Id";
 
@@ -196,11 +203,21 @@ impl<'a> HttpServerHandler<'a> {
         if let Some(err_resp) = validate_mirrored_headers(req, &parsed) {
             return err_resp;
         }
+        let era = match self.request_era(req, &parsed) {
+            Ok(era) => era,
+            Err(rejected) => return rejected,
+        };
+        if let (Some(id), Err(err)) = (&parsed.id, self.server.check_meta(&parsed, era)) {
+            return HttpResponse::json(
+                400,
+                encode_error(id.clone(), err.code, &err.message, err.data),
+            );
+        }
         let issued_sid = match self.enforce_session(req, &parsed) {
             Ok(sid) => sid,
             Err(not_found) => return not_found,
         };
-        let mut resp = match self.server.handle_json(&req.body) {
+        let mut resp = match self.server.handle_json_in(&req.body, Some(era)) {
             None => HttpResponse::empty(202),
             Some(bytes) => HttpResponse::json(self.status_for_body(&bytes), bytes),
         };
@@ -208,6 +225,35 @@ impl<'a> HttpServerHandler<'a> {
             resp.headers.insert(HEADER_SESSION_ID.to_string(), sid);
         }
         resp
+    }
+
+    /// Decides the request's era from `MCP-Protocol-Version` on a
+    /// `2026-07-28` server. A POST without the header is legal only as a
+    /// handshake client's opening `initialize`; a header that disagrees with
+    /// the body's `_meta` version is `-32020`.
+    fn request_era(&self, req: &HttpRequest, parsed: &RpcRequest) -> Result<Era, HttpResponse> {
+        if self.server.revision() != REVISION_2026_07_28 {
+            return Ok(Era::Legacy);
+        }
+        let header = req
+            .header(HEADER_PROTOCOL_VERSION)
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        match header {
+            None if parsed.method == "initialize" => Ok(Era::Legacy),
+            None => Err(header_mismatch(
+                parsed,
+                "HeaderMismatch: MCP-Protocol-Version header is required",
+            )),
+            Some(v) if meta_version(&parsed.params).is_some_and(|m| m != v) => {
+                Err(header_mismatch(
+                    parsed,
+                    "HeaderMismatch: MCP-Protocol-Version disagrees with the request _meta",
+                ))
+            }
+            Some(REVISION_2026_07_28) => Ok(Era::Modern),
+            Some(_) => Ok(Era::Legacy),
+        }
     }
 
     fn enforce_session(
@@ -278,20 +324,20 @@ fn validate_mirrored_headers(req: &HttpRequest, parsed: &RpcRequest) -> Option<H
             ));
         }
     }
-    if let Some(hdr_method) = req.header(HEADER_METHOD).map(str::trim) {
-        if !hdr_method.is_empty() && hdr_method != parsed.method {
-            return Some(HttpResponse::json(
-                400,
-                encode_error(
-                    id,
-                    CODE_HEADER_MISMATCH,
-                    "HeaderMismatch: MCP-Method disagrees with JSON-RPC method",
-                    None,
-                ),
-            ));
-        }
+    let (method, name) = (req.header(HEADER_METHOD), req.header(HEADER_NAME));
+    if mcp_name::headers_disagree(method, name, &parsed.method, &parsed.params) {
+        return Some(header_mismatch(
+            parsed,
+            "HeaderMismatch: MCP-Method or Mcp-Name disagrees with the request body",
+        ));
     }
     None
+}
+
+/// `400 Bad Request` carrying a `-32020` `HeaderMismatch` error.
+fn header_mismatch(parsed: &RpcRequest, message: &str) -> HttpResponse {
+    let id = parsed.id.clone().unwrap_or(Value::Null);
+    HttpResponse::json(400, encode_error(id, CODE_HEADER_MISMATCH, message, None))
 }
 
 fn read_http1_request<R: Read>(stream: &mut R) -> io::Result<HttpRequest> {
@@ -344,138 +390,8 @@ fn write_http1_response<W: Write>(stream: &mut W, resp: &HttpResponse) -> io::Re
     for (k, v) in &resp.headers {
         write!(stream, "{k}: {v}\r\n")?;
     }
+    stream.write_all(b"Connection: close\r\n")?;
     write!(stream, "Content-Length: {}\r\n\r\n", resp.body.len())?;
     stream.write_all(&resp.body)?;
     stream.flush()
-}
-
-/// Pluggable HTTP round-tripper used by [`HttpTransport`].
-pub trait HttpRoundTripper {
-    /// Executes an [`HttpRequest`] and returns the [`HttpResponse`].
-    fn round_trip(&mut self, req: HttpRequest) -> Result<HttpResponse, SdkError>;
-}
-
-impl HttpRoundTripper for &mut HttpServerHandler<'_> {
-    fn round_trip(&mut self, req: HttpRequest) -> Result<HttpResponse, SdkError> {
-        Ok(self.handle(&req))
-    }
-}
-
-impl<F> HttpRoundTripper for F
-where
-    F: FnMut(HttpRequest) -> Result<HttpResponse, SdkError>,
-{
-    fn round_trip(&mut self, req: HttpRequest) -> Result<HttpResponse, SdkError> {
-        self(req)
-    }
-}
-
-/// Client Streamable HTTP transport implementing [`Transport`].
-pub struct HttpTransport<R> {
-    endpoint: String,
-    round_tripper: R,
-    bearer_token: Option<String>,
-    session_id: Option<String>,
-    stateless_revision: Option<String>,
-}
-
-impl<R: HttpRoundTripper> HttpTransport<R> {
-    /// Creates a client `HttpTransport` posting to `endpoint` via `round_tripper`.
-    pub fn new(endpoint: impl Into<String>, round_tripper: R) -> Self {
-        Self {
-            endpoint: endpoint.into(),
-            round_tripper,
-            bearer_token: None,
-            session_id: None,
-            stateless_revision: None,
-        }
-    }
-
-    /// Attaches `Authorization: Bearer <token>` to outgoing HTTP requests.
-    pub fn with_bearer_token(mut self, token: impl Into<String>) -> Self {
-        self.bearer_token = Some(token.into());
-        self
-    }
-
-    /// Seeds the initial `Mcp-Session-Id` header sent on HTTP requests.
-    pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
-        self.session_id = Some(session_id.into());
-        self
-    }
-
-    /// Mirrors `MCP-Protocol-Version` and `MCP-Method` onto outgoing requests.
-    pub fn with_stateless_headers(mut self, revision: impl Into<String>) -> Self {
-        self.stateless_revision = Some(revision.into());
-        self
-    }
-
-    /// Returns the active `Mcp-Session-Id` header value, if any.
-    pub fn session_id(&self) -> Option<&str> {
-        self.session_id.as_deref()
-    }
-}
-
-impl<R: HttpRoundTripper> Transport for HttpTransport<R> {
-    fn send_json(&mut self, payload: &[u8]) -> Result<Option<Vec<u8>>, SdkError> {
-        let mut req = HttpRequest::post(&self.endpoint, payload.to_vec())
-            .with_header("Content-Type", "application/json")
-            .with_header("Accept", "application/json, text/event-stream");
-        if let Some(tok) = &self.bearer_token {
-            req.headers
-                .insert("Authorization".to_string(), format!("Bearer {tok}"));
-        }
-        if let Some(sid) = &self.session_id {
-            req.headers
-                .insert(HEADER_SESSION_ID.to_string(), sid.clone());
-        }
-        if let Some(rev) = &self.stateless_revision {
-            req.headers
-                .insert(HEADER_PROTOCOL_VERSION.to_string(), rev.clone());
-            if let Some(method) = extract_json_method(payload) {
-                req.headers.insert(HEADER_METHOD.to_string(), method);
-            }
-        }
-        let resp = self.round_tripper.round_trip(req)?;
-        if let Some(sid) = resp.header(HEADER_SESSION_ID).filter(|s| !s.is_empty()) {
-            self.session_id = Some(sid.to_string());
-        }
-        decode_http_response(resp)
-    }
-}
-
-impl<R: HttpRoundTripper> Transport for &mut HttpTransport<R> {
-    fn send_json(&mut self, payload: &[u8]) -> Result<Option<Vec<u8>>, SdkError> {
-        (**self).send_json(payload)
-    }
-}
-
-fn extract_json_method(raw: &[u8]) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Peek {
-        #[serde(default)]
-        method: String,
-    }
-    serde_json::from_slice::<Peek>(raw)
-        .ok()
-        .filter(|p| !p.method.is_empty())
-        .map(|p| p.method)
-}
-
-fn decode_http_response(resp: HttpResponse) -> Result<Option<Vec<u8>>, SdkError> {
-    match resp.status {
-        202 => Ok(None),
-        200 => Ok(Some(resp.body)),
-        400 | 404
-            if resp
-                .header("Content-Type")
-                .is_some_and(|ct| ct.starts_with("application/json"))
-                && !resp.body.is_empty() =>
-        {
-            Ok(Some(resp.body))
-        }
-        status => Err(SdkError::Http {
-            status,
-            www_authenticate: resp.header("WWW-Authenticate").map(str::to_string),
-        }),
-    }
 }

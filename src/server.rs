@@ -3,16 +3,25 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod helpers;
 
 pub use crate::origin::OriginGuard;
 use crate::schema::{validate_prompt_args, validate_tool_args};
+use crate::stateless::{add_cache_hints, check_request_meta, stamp_result, Era, RESULT_COMPLETE};
 use crate::types::{
     CacheHints, CallToolResult, Capabilities, Capability, DiscoverMeta, DiscoverResult,
     GetPromptResult, InitializeResult, JsonObject, Prompt, PromptArgs, ReadResourceResult,
     Resource, ResourceContents, ResourceTemplate, RpcError, SdkError, ServerInfo, Tool,
     CACHE_SCOPE_PRIVATE, CODE_INTERNAL_ERROR, CODE_INVALID_PARAMS, CODE_INVALID_REQUEST,
-    CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR, CODE_RESOURCE_NOT_FOUND_LEGACY, REVISION_2025_06_18,
-    REVISION_2025_11_25, REVISION_2026_07_28,
+    CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR, REVISION_2025_06_18, REVISION_2025_11_25,
+    REVISION_2026_07_28,
+};
+pub(crate) use helpers::{encode_error, rpc_err};
+use helpers::{
+    extract_prompt_args, firsts, matches_template_prefix, missing_resource_error, required_str,
+    to_json_value,
 };
 
 type BoxToolHandler = Box<dyn Fn(&JsonObject) -> Result<CallToolResult, RpcError> + Send + Sync>;
@@ -41,6 +50,9 @@ pub struct McpServer {
     resources: Vec<(Resource, BoxResourceHandler)>,
     templates: Vec<(ResourceTemplate, BoxResourceHandler)>,
     prompts: Vec<(Prompt, BoxPromptHandler)>,
+    /// Set once this process answers `initialize`: the client opened in the
+    /// handshake era, so its later requests carry no `_meta`.
+    legacy_opened: AtomicBool,
 }
 
 impl McpServer {
@@ -63,6 +75,7 @@ impl McpServer {
             resources: Vec::new(),
             templates: Vec::new(),
             prompts: Vec::new(),
+            legacy_opened: AtomicBool::new(false),
         }
     }
 
@@ -195,7 +208,16 @@ impl McpServer {
 
     /// Dispatches a raw JSON-RPC 2.0 request. Notifications (messages without
     /// an `id`) return `None`; requests return `Some(response_bytes)`.
+    ///
+    /// A request without `_meta` is served as an older revision's only after
+    /// the client opened with `initialize`; before that it is `-32602`.
     pub fn handle_json(&self, raw: &[u8]) -> Option<Vec<u8>> {
+        self.handle_json_in(raw, None)
+    }
+
+    /// [`Self::handle_json`] with the era already decided by the transport
+    /// (`None`: decided by whether this process has seen `initialize`).
+    pub(crate) fn handle_json_in(&self, raw: &[u8], era: Option<Era>) -> Option<Vec<u8>> {
         let Ok(req) = serde_json::from_slice::<RpcRequest>(raw) else {
             return Some(encode_error(
                 Value::Null,
@@ -213,17 +235,60 @@ impl McpServer {
                 None,
             ));
         }
-        let id = req.id?;
+        let id = req.id.clone()?;
+        let era = era.unwrap_or_else(|| self.process_era(&req.method));
+        if let Err(err) = self.check_meta(&req, era) {
+            return Some(encode_error(id, err.code, &err.message, err.data));
+        }
         match self.dispatch(&req.method, &req.params) {
-            Ok(res) => serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": res})).ok(),
+            Ok(mut res) => {
+                if self.revision == REVISION_2026_07_28 {
+                    stamp_result(&mut res, &self.info);
+                }
+                serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": res})).ok()
+            }
             Err(err) => Some(encode_error(id, err.code, &err.message, err.data)),
+        }
+    }
+
+    /// The era of a request that arrived with no transport signal: an
+    /// `initialize` opens the handshake era for the rest of the process.
+    fn process_era(&self, method: &str) -> Era {
+        if method == "initialize" {
+            self.legacy_opened.store(true, Ordering::Relaxed);
+        }
+        Era::Process {
+            opened: self.legacy_opened.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Applies the `2026-07-28` request `_meta` rule on a server at that
+    /// revision, for a request of the given era.
+    pub(crate) fn check_meta(&self, req: &RpcRequest, era: Era) -> Result<(), RpcError> {
+        if self.revision != REVISION_2026_07_28 {
+            return Ok(());
+        }
+        check_request_meta(&req.method, &req.params, era)
+    }
+
+    /// The revision an `initialize` answer names. A `2026-07-28` server
+    /// serving a handshake client answers with the client's revision when
+    /// it supports it, otherwise the newest handshake revision it supports.
+    fn handshake_version(&self, params: &Value) -> String {
+        if self.revision != REVISION_2026_07_28 {
+            return self.revision.clone();
+        }
+        let asked = params.get("protocolVersion").and_then(Value::as_str);
+        match asked {
+            Some(v @ (REVISION_2025_11_25 | REVISION_2025_06_18)) => v.to_string(),
+            _ => REVISION_2025_11_25.to_string(),
         }
     }
 
     fn dispatch(&self, method: &str, params: &Value) -> Result<Value, RpcError> {
         match method {
             "initialize" => to_json_value(InitializeResult {
-                protocol_version: self.revision.clone(),
+                protocol_version: self.handshake_version(params),
                 capabilities: self.capabilities(),
                 server_info: self.info.clone(),
                 instructions: self.instructions.clone(),
@@ -281,13 +346,15 @@ impl McpServer {
         }
         let mut map = serde_json::Map::new();
         map.insert(key.to_string(), to_json_value(items)?);
+        self.hinted(Value::Object(map))
+    }
+
+    /// Adds SEP-2549 cache hints to `result` on a `2026-07-28` server.
+    fn hinted(&self, mut result: Value) -> Result<Value, RpcError> {
         if let Some(hints) = self.list_meta()? {
-            map.insert("resultType".to_string(), json!("complete"));
-            map.insert("ttlMs".to_string(), json!(hints.ttl_ms));
-            map.insert("cacheScope".to_string(), json!(hints.cache_scope));
-            map.insert("_meta".to_string(), to_json_value(hints)?);
+            add_cache_hints(&mut result, &hints);
         }
-        Ok(Value::Object(map))
+        Ok(result)
     }
 
     fn handle_discover(&self) -> Result<Value, RpcError> {
@@ -302,8 +369,8 @@ impl McpServer {
             ttl_ms: hints.ttl_ms,
             cache_scope: hints.cache_scope,
         });
-        to_json_value(DiscoverResult {
-            result_type: Some("discover".to_string()),
+        let discovered = to_json_value(DiscoverResult {
+            result_type: Some(RESULT_COMPLETE.to_string()),
             protocol_version: self.revision.clone(),
             supported_versions: vec![
                 REVISION_2026_07_28.to_string(),
@@ -318,7 +385,8 @@ impl McpServer {
             resource_templates: firsts(&self.templates),
             prompts: firsts(&self.prompts),
             meta,
-        })
+        })?;
+        self.hinted(discovered)
     }
 
     fn handle_tools_call(&self, params: &Value) -> Result<Value, RpcError> {
@@ -355,9 +423,9 @@ impl McpServer {
             return Err(missing_resource_error(&self.revision, uri));
         };
         let contents = handler(uri).map_err(|msg| rpc_err(CODE_INTERNAL_ERROR, msg))?;
-        to_json_value(ReadResourceResult {
+        self.hinted(to_json_value(ReadResourceResult {
             contents: vec![contents],
-        })
+        })?)
     }
 
     fn lookup_resource_handler(&self, uri: &str) -> Option<&BoxResourceHandler> {
@@ -388,71 +456,4 @@ impl McpServer {
         let out = handler(&args).map_err(|msg| rpc_err(CODE_INTERNAL_ERROR, msg))?;
         to_json_value(out)
     }
-}
-
-fn firsts<A: Clone, B>(items: &[(A, B)]) -> Vec<A> {
-    items.iter().map(|(a, _)| a.clone()).collect()
-}
-
-fn required_str<'a>(params: &'a Value, key: &str, err_msg: &str) -> Result<&'a str, RpcError> {
-    params
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| rpc_err(CODE_INVALID_PARAMS, err_msg))
-}
-
-fn extract_prompt_args(value: Option<&Value>) -> PromptArgs {
-    let mut out = PromptArgs::new();
-    if let Some(obj) = value.and_then(Value::as_object) {
-        for (k, v) in obj {
-            if let Some(s) = v.as_str() {
-                out.insert(k.clone(), s.to_string());
-            }
-        }
-    }
-    out
-}
-
-fn matches_template_prefix(uri_template: &str, uri: &str) -> bool {
-    match uri_template.split_once('{') {
-        Some((prefix, _)) => {
-            !prefix.is_empty() && uri.starts_with(prefix) && uri.len() > prefix.len()
-        }
-        None => uri_template == uri,
-    }
-}
-
-fn missing_resource_error(revision: &str, uri: &str) -> RpcError {
-    let code = if revision == REVISION_2026_07_28 {
-        CODE_INVALID_PARAMS
-    } else {
-        CODE_RESOURCE_NOT_FOUND_LEGACY
-    };
-    RpcError {
-        code,
-        message: format!("resource {uri:?} not found; call resources/list for available URIs"),
-        data: Some(json!({"uri": uri})),
-    }
-}
-
-fn to_json_value<T: Serialize>(value: T) -> Result<Value, RpcError> {
-    serde_json::to_value(value).map_err(|e| rpc_err(CODE_INTERNAL_ERROR, e.to_string()))
-}
-
-pub(crate) fn rpc_err(code: i32, message: impl Into<String>) -> RpcError {
-    RpcError {
-        code,
-        message: message.into(),
-        data: None,
-    }
-}
-
-pub(crate) fn encode_error(id: Value, code: i32, message: &str, data: Option<Value>) -> Vec<u8> {
-    let err = RpcError {
-        code,
-        message: message.to_string(),
-        data,
-    };
-    serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "error": err})).unwrap_or_default()
 }
