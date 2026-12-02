@@ -357,6 +357,7 @@ fn write_http1_response<W: Write>(stream: &mut W, resp: &HttpResponse) -> io::Re
     for (k, v) in &resp.headers {
         write!(stream, "{k}: {v}\r\n")?;
     }
+    stream.write_all(b"Connection: close\r\n")?;
     write!(stream, "Content-Length: {}\r\n\r\n", resp.body.len())?;
     stream.write_all(&resp.body)?;
     stream.flush()

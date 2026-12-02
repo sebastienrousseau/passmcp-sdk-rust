@@ -36,6 +36,9 @@ release stream with its first signed tag.
 - **`AuthorizationServerMetadata::validate_oauth21` compares the issuer by
   exact string** (RFC 8414 §3.3): an issuer differing only in host case or
   a trailing slash is no longer accepted.
+- **`serve_http1_stream` sends `Connection: close`**: it serves one request
+  per stream, and without the header an HTTP/1.1 client reused the closed
+  connection and read EOF (passmcp `performance.concurrency` failed).
 
 ## [0.0.10] - 2026-11-13
 

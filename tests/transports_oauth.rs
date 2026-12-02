@@ -379,6 +379,9 @@ fn verify_http_sessions_and_stream() {
         .expect("serve_http1_stream");
     let resp_str = String::from_utf8(duplex.written).expect("utf8 resp");
     assert!(resp_str.starts_with("HTTP/1.1 200 OK\r\n"));
+    // One request per stream: the close must be announced, or a client
+    // reuses the connection and reads EOF.
+    assert!(resp_str.contains("\r\nConnection: close\r\n"), "{resp_str}");
 }
 
 #[test]
