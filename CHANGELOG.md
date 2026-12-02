@@ -14,6 +14,16 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Releases carry their source archive, `checksums.txt` and SLSA build
+  provenance** (`checksums.txt.intoto.jsonl`); verify with
+  `gh attestation verify <file> --owner sebastienrousseau`. The notes'
+  Checksums section now lists every attached asset.
+- **OpenSSF Scorecard, CodeQL (Rust and Actions), DCO and PR-base
+  workflows, Dependabot (Cargo and Actions) and `CODEOWNERS`**, the same
+  pinned actions the passmcp family uses.
+
 ### Fixed
 
 - **Every `2026-07-28` result carries `resultType: "complete"`** and names
