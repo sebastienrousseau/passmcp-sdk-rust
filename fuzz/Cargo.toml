@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+# libFuzzer targets for passmcp-sdk, run by `make fuzz` (cargo-fuzz) and by
+# ClusterFuzzLite in CI. A separate workspace with its own Cargo.lock, so
+# libfuzzer-sys never enters the SDK's dependency graph or its lockfile.
+
+[package]
+name = "passmcp-sdk-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+passmcp-sdk = { path = ".." }
+# Already in the SDK's graph; named here only to check responses parse.
+serde_json = "1.0"
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "jsonrpc"
+path = "fuzz_targets/jsonrpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http1"
+path = "fuzz_targets/http1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "www_authenticate"
+path = "fuzz_targets/www_authenticate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "attestation"
+path = "fuzz_targets/attestation.rs"
+test = false
+doc = false
+bench = false

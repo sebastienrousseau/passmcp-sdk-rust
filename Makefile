@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 PASSMCP_BIN ?= /Users/seb/Code/Public/Go/passmcp/build/passmcp
+FUZZ_SECONDS ?= 30
 
-.PHONY: check test lint reuse family lockstep example conformance
+.PHONY: check test lint reuse family lockstep example conformance fuzz
 
 check: test lint reuse family lockstep example conformance
 
@@ -36,3 +37,11 @@ conformance:
 	else \
 		echo "conformance: skipped ($(PASSMCP_BIN) not found)"; \
 	fi
+
+# Runs every cargo-fuzz target in fuzz/ for FUZZ_SECONDS each (needs a
+# nightly toolchain and cargo-fuzz). CI fuzzes pull requests with
+# ClusterFuzzLite (.clusterfuzzlite/, .github/workflows/cflite_pr.yml).
+fuzz:
+	cd fuzz && for t in $$(cargo +nightly fuzz list); do \
+		cargo +nightly fuzz run -O $$t -- -max_total_time=$(FUZZ_SECONDS) || exit 1; \
+	done

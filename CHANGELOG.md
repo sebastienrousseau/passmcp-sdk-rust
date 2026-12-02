@@ -14,6 +14,15 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Fuzzing**: cargo-fuzz targets in `fuzz/` for the JSON-RPC dispatcher,
+  HTTP/1.1 request handling, `WWW-Authenticate` parsing and attestation
+  statements, run by `make fuzz` and by ClusterFuzzLite on every pull
+  request (AddressSanitizer). `fuzz/` is its own workspace, so
+  `libfuzzer-sys` never reaches users; the dependencies are recorded in
+  ADR 0002.
+
 ### Security
 
 - **Session IDs and PKCE verifiers come only from the OS random source**
