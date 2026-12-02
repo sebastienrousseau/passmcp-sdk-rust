@@ -25,8 +25,9 @@ release stream with its first signed tag.
   environment, authenticated by crates.io trusted publishing (or a
   `CARGO_REGISTRY_TOKEN` secret, which the crate's first publish needs).
   Pull requests and manual dry runs never publish. The package now carries
-  only the sources, tests, examples, test data, README, CHANGELOG and
-  licences (30 files).
+  only what the `include` list in `Cargo.toml` names (sources, tests,
+  examples, test data with the fuzz regression inputs, README, CHANGELOG
+  and licences), plus the manifest and lockfile cargo adds.
 - **OpenSSF Scorecard, CodeQL (Rust and Actions), DCO and PR-base
   workflows, Dependabot (Cargo and Actions) and `CODEOWNERS`**, the same
   pinned actions the passmcp family uses.
