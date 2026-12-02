@@ -21,3 +21,17 @@ updates:
       github-actions:
         patterns:
           - "*"
+  # The fuzz/ workspace keeps its own committed Cargo.lock (docs/adr/0002).
+  - package-ecosystem: "cargo"
+    directory: "/fuzz"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(fuzz)"
+  # The ClusterFuzzLite builder image, pinned by digest.
+  - package-ecosystem: "docker"
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(fuzz)"
