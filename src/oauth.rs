@@ -321,14 +321,15 @@ impl AuthorizationServerMetadata {
         ))
     }
 
-    /// Enforces OAuth 2.1 server metadata invariants: HTTPS `issuer`, matching
-    /// `expected_issuer` (when supplied), valid `authorization_endpoint` and
-    /// `token_endpoint`, and `"S256"` in `code_challenge_methods_supported`.
+    /// Enforces OAuth 2.1 server metadata invariants: HTTPS `issuer`,
+    /// identical to `expected_issuer` (when supplied) by exact string
+    /// comparison (RFC 8414 §3.3: no case folding, no trailing-slash
+    /// trimming), valid `authorization_endpoint` and `token_endpoint`, and
+    /// `"S256"` in `code_challenge_methods_supported`.
     pub fn validate_oauth21(&self, expected_issuer: Option<&str>) -> Result<(), SdkError> {
-        let iss = parse_url_parts(&self.issuer, false)?;
+        parse_url_parts(&self.issuer, false)?;
         if let Some(exp) = expected_issuer {
-            let want = parse_url_parts(exp, false)?;
-            if (iss.host, iss.path) != (want.host, want.path) {
+            if self.issuer != exp {
                 return Err(SdkError::OAuth(format!(
                     "issuer {:?} does not match expected {:?}",
                     self.issuer, exp

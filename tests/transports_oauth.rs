@@ -431,7 +431,10 @@ fn oauth21_pkce_challenges_and_metadata_discovery() {
     assert!(prm
         .validate_resource_binding("https://evil.example.com/mcp")
         .is_err());
+}
 
+#[test]
+fn authorization_server_metadata_issuer_is_exact() {
     let as_url =
         AuthorizationServerMetadata::well_known_url("https://auth.example.com/tenant").expect("as");
     assert_eq!(
@@ -445,8 +448,17 @@ fn oauth21_pkce_challenges_and_metadata_discovery() {
         registration_endpoint: None,
         code_challenge_methods_supported: vec!["S256".into()],
     };
-    asm.validate_oauth21(Some("https://auth.example.com/tenant/"))
+    asm.validate_oauth21(Some("https://auth.example.com/tenant"))
         .expect("oauth21 ok");
+    for near in [
+        "https://auth.example.com/tenant/",
+        "https://AUTH.example.com/tenant",
+    ] {
+        assert!(
+            asm.validate_oauth21(Some(near)).is_err(),
+            "{near} != issuer"
+        );
+    }
     let mut no_pkce = asm.clone();
     no_pkce.code_challenge_methods_supported = vec!["plain".into()];
     assert!(no_pkce.validate_oauth21(None).is_err());
