@@ -39,6 +39,15 @@ release stream with its first signed tag.
 
 ### Fixed
 
+- **An empty `WWW-Authenticate` parameter reads as absent.**
+  `BearerChallenge::parse` kept `error=""` (and an empty `scope`,
+  `error_description` or `resource_metadata`) as `Some("")`, while
+  `header_value` drops empty values, so a parsed challenge did not
+  survive formatting and parsing again. RFC 6749 Appendix A, which RFC
+  6750 §3 uses, gives each value at least one character; the parser now
+  treats an empty one as missing. Found by ClusterFuzzLite; every input a
+  fuzz target has failed on is kept in `testdata/fuzz/` and replayed by
+  `cargo test`.
 - **Every `2026-07-28` result carries `resultType: "complete"`** and names
   the server under `_meta["io.modelcontextprotocol/serverInfo"]`.
   `server/discover` answered `"discover"`, which no revision defines.

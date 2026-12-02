@@ -154,11 +154,15 @@ impl BearerChallenge {
             ));
         };
         let params = parse_auth_params(rest.trim())?;
+        // RFC 6749 Appendix A (used by RFC 6750 section 3) gives each of
+        // these at least one character, so an empty value carries nothing:
+        // it reads as absent, as `header_value` writes it.
+        let get = |key: &str| params.get(key).filter(|v| !v.is_empty()).cloned();
         Ok(Self {
-            resource_metadata: params.get("resource_metadata").cloned(),
-            scope: params.get("scope").cloned(),
-            error: params.get("error").cloned(),
-            error_description: params.get("error_description").cloned(),
+            resource_metadata: get("resource_metadata"),
+            scope: get("scope"),
+            error: get("error"),
+            error_description: get("error_description"),
         })
     }
 }
