@@ -33,9 +33,20 @@ release stream with its first signed tag.
   `400`): a request that carries one of
   `io.modelcontextprotocol/protocolVersion` and
   `io.modelcontextprotocol/clientCapabilities` without the other, or, over
-  HTTP with `MCP-Protocol-Version: 2026-07-28`, neither. A request with no
-  `_meta` is still served as an older revision's request. `McpClient` now
+  HTTP with `MCP-Protocol-Version: 2026-07-28`, neither. `McpClient` now
   sends both keys on every request at `2026-07-28`.
+- **Older revisions are served only once the client opens with
+  `initialize`**, as the `2026-07-28` versioning page's backward
+  compatibility section requires of a dual-era server. Over stdio, a
+  request with no `_meta` before `initialize` is now `-32602` instead of
+  being served as an older revision's request. Over Streamable HTTP the
+  `MCP-Protocol-Version` header decides: a POST without it is `400` with
+  `-32020` unless it is the opening `initialize`, and a header that
+  disagrees with the body's `_meta` version is `-32020` too. `initialize`
+  answers with the client's handshake revision when supported, otherwise
+  `2025-11-25`, rather than `2026-07-28`. `HttpTransport` now sends
+  `MCP-Protocol-Version` on every request: the `_meta` version, or the
+  revision `initialize` negotiated.
 - **SEP-2549 cache hints on `resources/read` and `server/discover`**:
   `ttlMs` and `cacheScope` now appear on both, as on the list results.
 - **`Mcp-Name` is mirrored and validated** on Streamable HTTP:

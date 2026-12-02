@@ -3,12 +3,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod helpers;
 
 pub use crate::origin::OriginGuard;
 use crate::schema::{validate_prompt_args, validate_tool_args};
-use crate::stateless::{add_cache_hints, check_request_meta, stamp_result, RESULT_COMPLETE};
+use crate::stateless::{add_cache_hints, check_request_meta, stamp_result, Era, RESULT_COMPLETE};
 use crate::types::{
     CacheHints, CallToolResult, Capabilities, Capability, DiscoverMeta, DiscoverResult,
     GetPromptResult, InitializeResult, JsonObject, Prompt, PromptArgs, ReadResourceResult,
@@ -49,6 +50,9 @@ pub struct McpServer {
     resources: Vec<(Resource, BoxResourceHandler)>,
     templates: Vec<(ResourceTemplate, BoxResourceHandler)>,
     prompts: Vec<(Prompt, BoxPromptHandler)>,
+    /// Set once this process answers `initialize`: the client opened in the
+    /// handshake era, so its later requests carry no `_meta`.
+    legacy_opened: AtomicBool,
 }
 
 impl McpServer {
@@ -71,6 +75,7 @@ impl McpServer {
             resources: Vec::new(),
             templates: Vec::new(),
             prompts: Vec::new(),
+            legacy_opened: AtomicBool::new(false),
         }
     }
 
@@ -203,7 +208,16 @@ impl McpServer {
 
     /// Dispatches a raw JSON-RPC 2.0 request. Notifications (messages without
     /// an `id`) return `None`; requests return `Some(response_bytes)`.
+    ///
+    /// A request without `_meta` is served as an older revision's only after
+    /// the client opened with `initialize`; before that it is `-32602`.
     pub fn handle_json(&self, raw: &[u8]) -> Option<Vec<u8>> {
+        self.handle_json_in(raw, None)
+    }
+
+    /// [`Self::handle_json`] with the era already decided by the transport
+    /// (`None`: decided by whether this process has seen `initialize`).
+    pub(crate) fn handle_json_in(&self, raw: &[u8], era: Option<Era>) -> Option<Vec<u8>> {
         let Ok(req) = serde_json::from_slice::<RpcRequest>(raw) else {
             return Some(encode_error(
                 Value::Null,
@@ -222,7 +236,8 @@ impl McpServer {
             ));
         }
         let id = req.id.clone()?;
-        if let Err(err) = self.check_meta(&req, false) {
+        let era = era.unwrap_or_else(|| self.process_era(&req.method));
+        if let Err(err) = self.check_meta(&req, era) {
             return Some(encode_error(id, err.code, &err.message, err.data));
         }
         match self.dispatch(&req.method, &req.params) {
@@ -236,19 +251,44 @@ impl McpServer {
         }
     }
 
+    /// The era of a request that arrived with no transport signal: an
+    /// `initialize` opens the handshake era for the rest of the process.
+    fn process_era(&self, method: &str) -> Era {
+        if method == "initialize" {
+            self.legacy_opened.store(true, Ordering::Relaxed);
+        }
+        Era::Process {
+            opened: self.legacy_opened.load(Ordering::Relaxed),
+        }
+    }
+
     /// Applies the `2026-07-28` request `_meta` rule on a server at that
-    /// revision; `stateless` marks a request known to be on that revision.
-    pub(crate) fn check_meta(&self, req: &RpcRequest, stateless: bool) -> Result<(), RpcError> {
+    /// revision, for a request of the given era.
+    pub(crate) fn check_meta(&self, req: &RpcRequest, era: Era) -> Result<(), RpcError> {
         if self.revision != REVISION_2026_07_28 {
             return Ok(());
         }
-        check_request_meta(&req.method, &req.params, stateless)
+        check_request_meta(&req.method, &req.params, era)
+    }
+
+    /// The revision an `initialize` answer names. A `2026-07-28` server
+    /// serving a handshake client answers with the client's revision when
+    /// it supports it, otherwise the newest handshake revision it supports.
+    fn handshake_version(&self, params: &Value) -> String {
+        if self.revision != REVISION_2026_07_28 {
+            return self.revision.clone();
+        }
+        let asked = params.get("protocolVersion").and_then(Value::as_str);
+        match asked {
+            Some(v @ (REVISION_2025_11_25 | REVISION_2025_06_18)) => v.to_string(),
+            _ => REVISION_2025_11_25.to_string(),
+        }
     }
 
     fn dispatch(&self, method: &str, params: &Value) -> Result<Value, RpcError> {
         match method {
             "initialize" => to_json_value(InitializeResult {
-                protocol_version: self.revision.clone(),
+                protocol_version: self.handshake_version(params),
                 capabilities: self.capabilities(),
                 server_info: self.info.clone(),
                 instructions: self.instructions.clone(),

@@ -365,7 +365,7 @@ fn verify_http_sessions_and_stream() {
     }
     let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
     let raw_http = format!(
-        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: {}\r\n\r\n{}",
         body.len(),
         std::str::from_utf8(body).expect("utf8")
     );

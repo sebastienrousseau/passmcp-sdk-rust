@@ -55,6 +55,23 @@ pub(crate) fn add_cache_hints(result: &mut Value, hints: &CacheHints) {
     }
 }
 
+/// How a request's revision was decided, per the versioning page's
+/// "Backward Compatibility with Initialization-Based Versions".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Era {
+    /// No transport signal: legacy only once the client opened with
+    /// `initialize` (`opened`), otherwise the request is `2026-07-28`.
+    Process {
+        /// Whether this process has already answered an `initialize`.
+        opened: bool,
+    },
+    /// The HTTP `MCP-Protocol-Version` header named `2026-07-28`.
+    Modern,
+    /// The HTTP header named a handshake revision, or `initialize` opened
+    /// without one: no request `_meta` is expected.
+    Legacy,
+}
+
 /// Methods the handshake revisions define that a `2026-07-28` server still
 /// answers for the older revisions it lists in `supportedVersions`. Their
 /// requests carry no `_meta`.
@@ -64,15 +81,11 @@ fn is_handshake_method(method: &str) -> bool {
 
 /// Checks the request `_meta` the `2026-07-28` revision requires: the protocol
 /// version and the client capabilities, together. A request with neither key
-/// is an older revision's request after `initialize`, and is accepted unless
-/// `stateless` is set (the HTTP `MCP-Protocol-Version` header named
-/// `2026-07-28`). Anything else is `-32602`.
-pub(crate) fn check_request_meta(
-    method: &str,
-    params: &Value,
-    stateless: bool,
-) -> Result<(), RpcError> {
-    if is_handshake_method(method) {
+/// is served as an older revision's only in [`Era::Legacy`], or in
+/// [`Era::Process`] after the client opened with `initialize`. Anything else
+/// is `-32602`.
+pub(crate) fn check_request_meta(method: &str, params: &Value, era: Era) -> Result<(), RpcError> {
+    if is_handshake_method(method) || era == Era::Legacy {
         return Ok(());
     }
     let meta = params.get("_meta").and_then(Value::as_object);
@@ -80,7 +93,7 @@ pub(crate) fn check_request_meta(
     let version = field(META_PROTOCOL_VERSION);
     let caps = field(META_CLIENT_CAPABILITIES);
     let complete = version.is_some_and(Value::is_string) && caps.is_some_and(Value::is_object);
-    let legacy = !stateless && version.is_none() && caps.is_none();
+    let legacy = era == (Era::Process { opened: true }) && version.is_none() && caps.is_none();
     if complete || legacy {
         return Ok(());
     }
@@ -91,4 +104,12 @@ pub(crate) fn check_request_meta(
         ),
         data: None,
     })
+}
+
+/// The `_meta` protocol version a request body states, if any.
+pub(crate) fn meta_version(params: &Value) -> Option<&str> {
+    params
+        .get("_meta")
+        .and_then(|m| m.get(META_PROTOCOL_VERSION))
+        .and_then(Value::as_str)
 }

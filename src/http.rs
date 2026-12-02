@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::mcp_name;
 use crate::oauth::BearerChallenge;
 use crate::server::{encode_error, McpServer, RpcRequest};
+use crate::stateless::{meta_version, Era};
 use crate::types::{
     RpcError, CODE_HEADER_MISMATCH, CODE_METHOD_NOT_FOUND, CODE_PARSE_ERROR,
     CODE_UNSUPPORTED_PROTOCOL_VERSION, REVISION_2025_06_18, REVISION_2025_11_25,
@@ -204,9 +205,11 @@ impl<'a> HttpServerHandler<'a> {
         if let Some(err_resp) = validate_mirrored_headers(req, &parsed) {
             return err_resp;
         }
-        let stateless =
-            req.header(HEADER_PROTOCOL_VERSION).map(str::trim) == Some(REVISION_2026_07_28);
-        if let (Some(id), Err(err)) = (&parsed.id, self.server.check_meta(&parsed, stateless)) {
+        let era = match self.request_era(req, &parsed) {
+            Ok(era) => era,
+            Err(rejected) => return rejected,
+        };
+        if let (Some(id), Err(err)) = (&parsed.id, self.server.check_meta(&parsed, era)) {
             return HttpResponse::json(
                 400,
                 encode_error(id.clone(), err.code, &err.message, err.data),
@@ -216,7 +219,7 @@ impl<'a> HttpServerHandler<'a> {
             Ok(sid) => sid,
             Err(not_found) => return not_found,
         };
-        let mut resp = match self.server.handle_json(&req.body) {
+        let mut resp = match self.server.handle_json_in(&req.body, Some(era)) {
             None => HttpResponse::empty(202),
             Some(bytes) => HttpResponse::json(self.status_for_body(&bytes), bytes),
         };
@@ -224,6 +227,35 @@ impl<'a> HttpServerHandler<'a> {
             resp.headers.insert(HEADER_SESSION_ID.to_string(), sid);
         }
         resp
+    }
+
+    /// Decides the request's era from `MCP-Protocol-Version` on a
+    /// `2026-07-28` server. A POST without the header is legal only as a
+    /// handshake client's opening `initialize`; a header that disagrees with
+    /// the body's `_meta` version is `-32020`.
+    fn request_era(&self, req: &HttpRequest, parsed: &RpcRequest) -> Result<Era, HttpResponse> {
+        if self.server.revision() != REVISION_2026_07_28 {
+            return Ok(Era::Legacy);
+        }
+        let header = req
+            .header(HEADER_PROTOCOL_VERSION)
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        match header {
+            None if parsed.method == "initialize" => Ok(Era::Legacy),
+            None => Err(header_mismatch(
+                parsed,
+                "HeaderMismatch: MCP-Protocol-Version header is required",
+            )),
+            Some(v) if meta_version(&parsed.params).is_some_and(|m| m != v) => {
+                Err(header_mismatch(
+                    parsed,
+                    "HeaderMismatch: MCP-Protocol-Version disagrees with the request _meta",
+                ))
+            }
+            Some(REVISION_2026_07_28) => Ok(Era::Modern),
+            Some(_) => Ok(Era::Legacy),
+        }
     }
 
     fn enforce_session(
@@ -297,17 +329,18 @@ fn validate_mirrored_headers(req: &HttpRequest, parsed: &RpcRequest) -> Option<H
     }
     let (method, name) = (req.header(HEADER_METHOD), req.header(HEADER_NAME));
     if mcp_name::headers_disagree(method, name, &parsed.method, &parsed.params) {
-        return Some(HttpResponse::json(
-            400,
-            encode_error(
-                id,
-                CODE_HEADER_MISMATCH,
-                "HeaderMismatch: MCP-Method or Mcp-Name disagrees with the request body",
-                None,
-            ),
+        return Some(header_mismatch(
+            parsed,
+            "HeaderMismatch: MCP-Method or Mcp-Name disagrees with the request body",
         ));
     }
     None
+}
+
+/// `400 Bad Request` carrying a `-32020` `HeaderMismatch` error.
+fn header_mismatch(parsed: &RpcRequest, message: &str) -> HttpResponse {
+    let id = parsed.id.clone().unwrap_or(Value::Null);
+    HttpResponse::json(400, encode_error(id, CODE_HEADER_MISMATCH, message, None))
 }
 
 fn read_http1_request<R: Read>(stream: &mut R) -> io::Result<HttpRequest> {

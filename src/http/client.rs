@@ -5,6 +5,7 @@
 //! [`HttpTransport`] that speaks it.
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::{
     HttpRequest, HttpResponse, HttpServerHandler, HEADER_METHOD, HEADER_NAME,
@@ -12,7 +13,8 @@ use super::{
 };
 use crate::client::Transport;
 use crate::mcp_name;
-use crate::types::SdkError;
+use crate::stateless::meta_version;
+use crate::types::{SdkError, REVISION_2026_07_28};
 
 /// Pluggable HTTP round-tripper used by [`HttpTransport`].
 pub trait HttpRoundTripper {
@@ -42,6 +44,7 @@ pub struct HttpTransport<R> {
     bearer_token: Option<String>,
     session_id: Option<String>,
     stateless_revision: Option<String>,
+    negotiated: Option<String>,
 }
 
 impl<R: HttpRoundTripper> HttpTransport<R> {
@@ -53,6 +56,7 @@ impl<R: HttpRoundTripper> HttpTransport<R> {
             bearer_token: None,
             session_id: None,
             stateless_revision: None,
+            negotiated: None,
         }
     }
 
@@ -93,9 +97,12 @@ impl<R: HttpRoundTripper> Transport for HttpTransport<R> {
             req.headers
                 .insert(HEADER_SESSION_ID.to_string(), sid.clone());
         }
-        if let Some(rev) = &self.stateless_revision {
+        let version = self.header_version(payload);
+        if let Some(rev) = &version {
             req.headers
                 .insert(HEADER_PROTOCOL_VERSION.to_string(), rev.clone());
+        }
+        if self.stateless_revision.is_some() || version.as_deref() == Some(REVISION_2026_07_28) {
             if let Some(method) = extract_json_method(payload) {
                 req.headers.insert(HEADER_METHOD.to_string(), method);
             }
@@ -107,7 +114,42 @@ impl<R: HttpRoundTripper> Transport for HttpTransport<R> {
         if let Some(sid) = resp.header(HEADER_SESSION_ID).filter(|s| !s.is_empty()) {
             self.session_id = Some(sid.to_string());
         }
+        self.remember_negotiated(payload, &resp);
         decode_http_response(resp)
+    }
+}
+
+impl<R> HttpTransport<R> {
+    /// The `MCP-Protocol-Version` to send: the configured stateless revision,
+    /// else the request's own `_meta` version, else the revision an earlier
+    /// `initialize` negotiated. `None` only before a handshake client's
+    /// `initialize`, which the server reads as the handshake era opening.
+    fn header_version(&self, payload: &[u8]) -> Option<String> {
+        self.stateless_revision
+            .clone()
+            .or_else(|| {
+                serde_json::from_slice::<Value>(payload)
+                    .ok()
+                    .and_then(|v| v.get("params").and_then(meta_version).map(str::to_string))
+            })
+            .or_else(|| self.negotiated.clone())
+    }
+
+    /// Keeps the `protocolVersion` an `initialize` answer names.
+    fn remember_negotiated(&mut self, payload: &[u8], resp: &HttpResponse) {
+        if resp.status != 200 || extract_json_method(payload).as_deref() != Some("initialize") {
+            return;
+        }
+        let version = serde_json::from_slice::<Value>(&resp.body)
+            .ok()
+            .and_then(|v| {
+                v.pointer("/result/protocolVersion")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        if version.is_some() {
+            self.negotiated = version;
+        }
     }
 }
 
