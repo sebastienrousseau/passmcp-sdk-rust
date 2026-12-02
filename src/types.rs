@@ -21,6 +21,10 @@ pub const CACHE_SCOPE_PUBLIC: &str = "public";
 pub const CACHE_SCOPE_PRIVATE: &str = "private";
 /// Stateless `2026-07-28` `_meta` key carrying `serverInfo`.
 pub const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+/// Stateless `2026-07-28` request `_meta` key carrying the protocol revision.
+pub const META_PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+/// Stateless `2026-07-28` request `_meta` key carrying the client capabilities.
+pub const META_CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 
 /// JSON-RPC 2.0 parse error code.
 pub const CODE_PARSE_ERROR: i32 = -32700;

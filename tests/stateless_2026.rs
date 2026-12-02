@@ -4,8 +4,12 @@
 //! MCP `2026-07-28` stateless-revision wire requirements.
 
 use passmcp_sdk::{
+    client::McpClient,
     server::McpServer,
-    types::{CacheHints, Resource, ResourceContents, Tool, CACHE_SCOPE_PUBLIC, META_SERVER_INFO},
+    types::{
+        CacheHints, Resource, ResourceContents, SdkError, Tool, CACHE_SCOPE_PUBLIC,
+        META_SERVER_INFO,
+    },
 };
 use serde_json::{json, Value};
 
@@ -69,4 +73,27 @@ fn every_result_is_complete_and_names_the_server() {
             "{method}: {resp}"
         );
     }
+}
+
+#[test]
+fn client_requests_carry_protocol_version_and_capabilities() {
+    let mut sent: Vec<Value> = Vec::new();
+    let transport = |payload: &[u8]| -> Result<Option<Vec<u8>>, SdkError> {
+        sent.push(serde_json::from_slice(payload).expect("request json"));
+        Ok(Some(
+            br#"{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}"#.to_vec(),
+        ))
+    };
+    let mut cli = McpClient::new(transport);
+    cli.list_tools().expect("tools/list");
+    drop(cli);
+    let meta = &sent[0]["params"]["_meta"];
+    assert_eq!(
+        meta["io.modelcontextprotocol/protocolVersion"],
+        json!("2026-07-28")
+    );
+    assert!(
+        meta["io.modelcontextprotocol/clientCapabilities"].is_object(),
+        "{meta}"
+    );
 }
