@@ -1,12 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::hash_map::RandomState;
 use std::collections::BTreeMap;
-use std::hash::{BuildHasher, Hasher};
-use std::io::Read;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,19 +9,13 @@ use sha2::{Digest, Sha256};
 use crate::types::SdkError;
 
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-static ENTROPY_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Generates a 43-character URL-safe base64url (no padding) RFC 7636 PKCE
-/// `code_verifier` from 256 bits of OS randomness (`/dev/urandom` on Unix, or
-/// OS-seeded `RandomState` + SHA-256 fallback).
+/// `code_verifier` from 256 bits of operating-system randomness. Returns an
+/// error if that source fails rather than fall back to a weaker seed.
 pub fn generate_verifier() -> Result<String, SdkError> {
     let mut seed = [0u8; 32];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-        if file.read_exact(&mut seed).is_ok() {
-            return Ok(generate_verifier_from_seed(&seed));
-        }
-    }
-    seed = fallback_os_seed();
+    crate::osrand::fill(&mut seed).map_err(|err| SdkError::OAuth(err.to_string()))?;
     Ok(generate_verifier_from_seed(&seed))
 }
 
@@ -34,30 +23,6 @@ pub fn generate_verifier() -> Result<String, SdkError> {
 /// base64url-nopad `code_verifier`.
 pub fn generate_verifier_from_seed(seed: &[u8; 32]) -> String {
     base64url_nopad(seed)
-}
-
-fn fallback_os_seed() -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    hasher.update(nanos.to_le_bytes());
-    hasher.update(std::process::id().to_le_bytes());
-    hasher.update(
-        ENTROPY_COUNTER
-            .fetch_add(1, Ordering::Relaxed)
-            .to_le_bytes(),
-    );
-    for i in 0..4u64 {
-        let mut h = RandomState::new().build_hasher();
-        h.write_u64(i);
-        hasher.update(h.finish().to_le_bytes());
-    }
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
 }
 
 /// Validates `verifier` per RFC 7636 §4.1 (`43..=128` unreserved ASCII chars)
@@ -147,6 +112,18 @@ pub struct BearerChallenge {
     pub error_description: Option<String>,
 }
 
+/// What follows a case-insensitive `"Bearer "` prefix of `value`, or `None`
+/// when there is no such prefix. The value comes from the peer, so its
+/// seventh byte may fall inside a multi-byte character: `str::get` turns
+/// that into `None` where indexing would panic.
+pub(crate) fn strip_bearer_scheme(value: &str) -> Option<&str> {
+    let scheme = value.get(..7)?;
+    scheme
+        .eq_ignore_ascii_case("Bearer ")
+        .then(|| value.get(7..))
+        .flatten()
+}
+
 impl BearerChallenge {
     /// Formats a `WWW-Authenticate` header value.
     pub fn header_value(&self) -> String {
@@ -171,12 +148,12 @@ impl BearerChallenge {
         if trimmed.eq_ignore_ascii_case("Bearer") {
             return Ok(Self::default());
         }
-        if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("Bearer ") {
+        let Some(rest) = strip_bearer_scheme(trimmed) else {
             return Err(SdkError::OAuth(
                 "WWW-Authenticate scheme is not Bearer".to_string(),
             ));
-        }
-        let params = parse_auth_params(trimmed[7..].trim())?;
+        };
+        let params = parse_auth_params(rest.trim())?;
         Ok(Self {
             resource_metadata: params.get("resource_metadata").cloned(),
             scope: params.get("scope").cloned(),

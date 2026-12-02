@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::mcp_name;
-use crate::oauth::BearerChallenge;
+use crate::oauth::{strip_bearer_scheme, BearerChallenge};
 use crate::server::{encode_error, McpServer, RpcRequest};
 use crate::stateless::{meta_version, Era};
 use crate::types::{
@@ -31,7 +30,6 @@ pub const HEADER_NAME: &str = "Mcp-Name";
 /// MCP Streamable HTTP session identifier header (`2025-06-18` / `2025-11-25`).
 pub const HEADER_SESSION_ID: &str = "Mcp-Session-Id";
 
-static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 type BearerValidator = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Transport-independent HTTP request representation for Streamable HTTP.
@@ -267,7 +265,10 @@ impl<'a> HttpServerHandler<'a> {
             return Ok(None);
         }
         if parsed.method == "initialize" && parsed.id.is_some() {
-            let sid = format!("sess-{:016x}", SESSION_SEQ.fetch_add(1, Ordering::Relaxed));
+            // 128 bits from the OS: a session ID must not be guessable.
+            let sid = crate::osrand::hex(16)
+                .map(|hex| format!("sess-{hex}"))
+                .map_err(|_| HttpResponse::empty(500))?;
             self.sessions.insert(sid.clone());
             return Ok(Some(sid));
         }
@@ -300,11 +301,7 @@ impl<'a> HttpServerHandler<'a> {
 }
 
 fn extract_bearer_token(header: Option<&str>) -> Option<&str> {
-    let trimmed = header?.trim();
-    if trimmed.len() <= 7 || !trimmed[..7].eq_ignore_ascii_case("Bearer ") {
-        return None;
-    }
-    let tok = trimmed[7..].trim();
+    let tok = strip_bearer_scheme(header?.trim())?.trim();
     (!tok.is_empty()).then_some(tok)
 }
 
