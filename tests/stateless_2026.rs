@@ -143,3 +143,20 @@ fn http_request_without_meta_is_400_invalid_params() {
     good["params"]["_meta"] = meta();
     assert_eq!(handler.handle(&http_post(&good)).status, 200);
 }
+
+#[test]
+fn read_and_discover_carry_cache_hints() {
+    let srv = server();
+    for (method, params) in [
+        ("server/discover", json!({})),
+        ("resources/read", json!({"uri": "mem://doc"})),
+    ] {
+        let resp = call(&srv, method, params);
+        assert_eq!(resp["result"]["ttlMs"], json!(60_000), "{method}: {resp}");
+        assert_eq!(
+            resp["result"]["cacheScope"],
+            json!("public"),
+            "{method}: {resp}"
+        );
+    }
+}

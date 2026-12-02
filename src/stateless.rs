@@ -6,8 +6,8 @@
 use serde_json::{json, Value};
 
 use crate::types::{
-    RpcError, ServerInfo, CODE_INVALID_PARAMS, META_CLIENT_CAPABILITIES, META_PROTOCOL_VERSION,
-    META_SERVER_INFO,
+    CacheHints, RpcError, ServerInfo, CODE_INVALID_PARAMS, META_CLIENT_CAPABILITIES,
+    META_PROTOCOL_VERSION, META_SERVER_INFO,
 };
 
 /// `resultType` of a result that needs nothing more from the client.
@@ -38,6 +38,20 @@ pub(crate) fn add_request_meta(params: &mut Value, revision: &str) {
         meta.insert(META_PROTOCOL_VERSION.to_string(), json!(revision));
         meta.entry(META_CLIENT_CAPABILITIES)
             .or_insert_with(|| json!({}));
+    }
+}
+
+/// Puts SEP-2549 `ttlMs` and `cacheScope` on `result` and in its `_meta`.
+pub(crate) fn add_cache_hints(result: &mut Value, hints: &CacheHints) {
+    let Some(obj) = result.as_object_mut() else {
+        return;
+    };
+    obj.insert("ttlMs".to_string(), json!(hints.ttl_ms));
+    obj.insert("cacheScope".to_string(), json!(hints.cache_scope));
+    let meta = obj.entry("_meta").or_insert_with(|| json!({}));
+    if let Some(meta) = meta.as_object_mut() {
+        meta.insert("ttlMs".to_string(), json!(hints.ttl_ms));
+        meta.insert("cacheScope".to_string(), json!(hints.cache_scope));
     }
 }
 

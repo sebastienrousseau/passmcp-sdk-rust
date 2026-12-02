@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 pub use crate::origin::OriginGuard;
 use crate::schema::{validate_prompt_args, validate_tool_args};
-use crate::stateless::{check_request_meta, stamp_result, RESULT_COMPLETE};
+use crate::stateless::{add_cache_hints, check_request_meta, stamp_result, RESULT_COMPLETE};
 use crate::types::{
     CacheHints, CallToolResult, Capabilities, Capability, DiscoverMeta, DiscoverResult,
     GetPromptResult, InitializeResult, JsonObject, Prompt, PromptArgs, ReadResourceResult,
@@ -299,13 +299,15 @@ impl McpServer {
         }
         let mut map = serde_json::Map::new();
         map.insert(key.to_string(), to_json_value(items)?);
+        self.hinted(Value::Object(map))
+    }
+
+    /// Adds SEP-2549 cache hints to `result` on a `2026-07-28` server.
+    fn hinted(&self, mut result: Value) -> Result<Value, RpcError> {
         if let Some(hints) = self.list_meta()? {
-            map.insert("resultType".to_string(), json!("complete"));
-            map.insert("ttlMs".to_string(), json!(hints.ttl_ms));
-            map.insert("cacheScope".to_string(), json!(hints.cache_scope));
-            map.insert("_meta".to_string(), to_json_value(hints)?);
+            add_cache_hints(&mut result, &hints);
         }
-        Ok(Value::Object(map))
+        Ok(result)
     }
 
     fn handle_discover(&self) -> Result<Value, RpcError> {
@@ -320,7 +322,7 @@ impl McpServer {
             ttl_ms: hints.ttl_ms,
             cache_scope: hints.cache_scope,
         });
-        to_json_value(DiscoverResult {
+        let discovered = to_json_value(DiscoverResult {
             result_type: Some(RESULT_COMPLETE.to_string()),
             protocol_version: self.revision.clone(),
             supported_versions: vec![
@@ -336,7 +338,8 @@ impl McpServer {
             resource_templates: firsts(&self.templates),
             prompts: firsts(&self.prompts),
             meta,
-        })
+        })?;
+        self.hinted(discovered)
     }
 
     fn handle_tools_call(&self, params: &Value) -> Result<Value, RpcError> {
@@ -373,9 +376,9 @@ impl McpServer {
             return Err(missing_resource_error(&self.revision, uri));
         };
         let contents = handler(uri).map_err(|msg| rpc_err(CODE_INTERNAL_ERROR, msg))?;
-        to_json_value(ReadResourceResult {
+        self.hinted(to_json_value(ReadResourceResult {
             contents: vec![contents],
-        })
+        })?)
     }
 
     fn lookup_resource_handler(&self, uri: &str) -> Option<&BoxResourceHandler> {
