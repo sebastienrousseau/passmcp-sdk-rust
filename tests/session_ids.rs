@@ -30,16 +30,21 @@ fn session_ids_carry_128_random_bits() {
     let a = issue_session(&mut handler);
     let b = issue_session(&mut handler);
 
-    for sid in [&a, &b] {
+    // Failure messages name the session by position, never by value: a
+    // session id is a bearer credential and must not reach test logs.
+    for (n, sid) in [&a, &b].into_iter().enumerate() {
         let hex = random_part(sid);
-        assert_eq!(hex.len(), 32, "{sid}: want 128 bits as 32 hex digits");
-        assert!(hex.bytes().all(|c| c.is_ascii_hexdigit()), "{sid}");
+        assert_eq!(hex.len(), 32, "session {n}: want 128 bits as 32 hex digits");
+        assert!(
+            hex.bytes().all(|c| c.is_ascii_hexdigit()),
+            "session {n}: random part is not all hex digits"
+        );
     }
-    assert_ne!(a, b);
+    assert!(a != b, "two sessions were issued the same id");
     let na = u128::from_str_radix(random_part(&a), 16).expect("hex");
     let nb = u128::from_str_radix(random_part(&b), 16).expect("hex");
     assert!(
         nb.abs_diff(na) > 1 << 32,
-        "consecutive session ids are close together: {a} then {b}"
+        "consecutive session ids are within 2^32 of each other"
     );
 }
