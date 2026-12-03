@@ -99,7 +99,7 @@ fn b64_encode(input: &[u8]) -> String {
 
 fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let body = s.trim_end_matches('=');
-    if s.len() % 4 != 0 || s.len() - body.len() > 2 {
+    if !s.len().is_multiple_of(4) || s.len() - body.len() > 2 {
         return None;
     }
     let mut out = Vec::with_capacity(body.len() * 3 / 4);

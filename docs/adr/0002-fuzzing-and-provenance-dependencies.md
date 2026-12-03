@@ -52,6 +52,14 @@ The maintainer approved these on 2026-12-02:
    `wasm32-unknown-unknown`, which would need its `wasm_js` feature and
    `wasm-bindgen`; there both uses fail closed. `cargo audit` reported no
    advisory on 2026-12-02.
+5. **`hybrid-array` 0.4 and `const-oid` 0.10** (RustCrypto, the `sha2`
+   maintainers), approved on 2026-12-03 when `sha2` moved from 0.10 to
+   0.11. They replace `generic-array` 0.14 and `version_check` 0.9 in the
+   SDK's graph, which keeps the same package count; `block-buffer`,
+   `crypto-common`, `digest` and `cpufeatures` moved up with `sha2`.
+   `sha2` 0.11.1 and later need Rust 1.88, so the SDK's `rust-version`
+   rose from 1.85 to 1.88. `cargo audit` reported no advisory on
+   2026-12-03.
 
 ## Consequences
 
