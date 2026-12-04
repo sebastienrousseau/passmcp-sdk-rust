@@ -11,7 +11,7 @@
   <a href="https://github.com/sebastienrousseau/passmcp-sdk-rust/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sebastienrousseau/passmcp-sdk-rust/ci.yml?branch=main&style=for-the-badge" alt="Build: CI status" /></a>
   <a href="https://github.com/sebastienrousseau/passmcp-sdk-rust/releases"><img src="https://img.shields.io/github/v/release/sebastienrousseau/passmcp-sdk-rust?style=for-the-badge" alt="Release: latest tag" /></a>
   <a href="https://opensource.org/licenses/Apache-2.0"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge" alt="License: Apache-2.0" /></a>
-  <a href="https://github.com/sebastienrousseau/passmcp-sdk-rust"><img src="https://img.shields.io/badge/rust-1.85%2B-DEA584?style=for-the-badge" alt="Rust 1.85+" /></a>
+  <a href="https://github.com/sebastienrousseau/passmcp-sdk-rust"><img src="https://img.shields.io/badge/rust-1.88%2B-DEA584?style=for-the-badge" alt="Rust 1.88+" /></a>
 </p>
 
 
@@ -48,7 +48,7 @@ cargo add passmcp-sdk@0.0.11
 
 | Requirement | Floor | Notes |
 | :--- | :--- | :--- |
-| Toolchain | Rust 1.85+ (edition 2021) | Enforced in `Cargo.toml` and `.github/workflows/ci.yml` |
+| Toolchain | Rust 1.88+ (edition 2021) | Enforced in `Cargo.toml` and `.github/workflows/ci.yml` |
 | Licence | Apache-2.0 | Safe to embed in proprietary and open-source gateways, agents, and servers |
 | Network | None for verification | Attestation parsing and `covers()` run strictly offline |
 

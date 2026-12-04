@@ -76,15 +76,14 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 fn base64url_nopad(input: &[u8]) -> String {
     let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
-    let mut chunks = input.chunks_exact(3);
-    for c in &mut chunks {
+    let (chunks, rem) = input.as_chunks::<3>();
+    for c in chunks {
         let n = ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | (c[2] as u32);
         out.push(B64URL[((n >> 18) & 0x3f) as usize] as char);
         out.push(B64URL[((n >> 12) & 0x3f) as usize] as char);
         out.push(B64URL[((n >> 6) & 0x3f) as usize] as char);
         out.push(B64URL[(n & 0x3f) as usize] as char);
     }
-    let rem = chunks.remainder();
     if rem.len() == 1 {
         let n = (rem[0] as u32) << 16;
         out.push(B64URL[((n >> 18) & 0x3f) as usize] as char);

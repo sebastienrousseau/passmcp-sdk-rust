@@ -3,7 +3,7 @@
 
 # Development
 
-Local equivalents of every CI gate for `passmcp-sdk-rust` (Rust 1.85+ (edition 2021)).
+Local equivalents of every CI gate for `passmcp-sdk-rust` (Rust 1.88+ (edition 2021)).
 
 ## Gates
 

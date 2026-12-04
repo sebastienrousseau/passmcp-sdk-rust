@@ -50,7 +50,10 @@ fn attestation_sha512_and_tampered_cases_rejected() {
     let mut doc: Value = serde_json::from_slice(&raw).expect("valid json");
 
     let desc = target_descriptor("http", "https://mcp.example.com/mcp");
-    let sha512 = format!("{:x}", Sha512::digest(desc.as_bytes()));
+    let sha512: String = Sha512::digest(desc.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     doc["subject"][0]["digest"]["sha512"] = Value::String(sha512);
     let both_bytes = serde_json::to_vec(&doc).expect("serialize");
     let st = Statement::parse(&both_bytes).expect("valid sha256 + sha512");

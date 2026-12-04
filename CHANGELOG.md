@@ -38,6 +38,15 @@ release stream with its first signed tag.
   `libfuzzer-sys` never reaches users; the dependencies are recorded in
   ADR 0002.
 
+### Changed
+
+- **`sha2` 0.11, and Rust 1.88 or later.** `sha2` moves from 0.10 to
+  0.11, whose releases from 0.11.1 need Rust 1.88, so `rust-version` and
+  the CI toolchain matrix move from 1.85 to 1.88. The new crypto stack
+  brings in `hybrid-array` and `const-oid` in place of `generic-array`
+  and `version_check`, recorded in ADR 0002. Hashes and their encodings
+  are unchanged.
+
 ### Fixed
 
 - **An empty `WWW-Authenticate` parameter reads as absent.**
