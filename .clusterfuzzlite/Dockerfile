@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # ClusterFuzzLite build image: OSS-Fuzz's Rust builder, pinned by digest.
-FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:7fdc970718a07947e79c44590bd26503ed46eb7c691fbef0214f7a9278c1d089
+FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:b8b9f2da8f7e1a987ab1360e952c0a15caf63e028aa5603a6c335acce298a406
 COPY . $SRC/passmcp-sdk-rust
 WORKDIR $SRC/passmcp-sdk-rust
 COPY .clusterfuzzlite/build.sh $SRC/
